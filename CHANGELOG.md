@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-11-30
+
 ### Added
 - The iOS reader (`ios` branch only) opens a quick-open note switcher when you pull down past the top of a note (the same overscroll as iOS pull-to-search) and let go. The hint reads “Open a note”, then “Release to open a note” past the threshold. The switcher has a search box and a list of recent notes, or matching notes once you type. The command palette stays on its toolbar button, and still jumps to a note or runs iOS commands (new note, daily note, Files, Graph, Atlas, Tags, Find, Reading, and the rest that exist on iPhone).
 - The iOS app (`ios` branch only) has a Graph tab, a note-toolbar Graph / Atlas command, and matching command-palette commands for the focus graph (current note at the center, with its links around it) and the whole-vault Atlas (folders or tags as colored regions). Both use the same `GraphIndex`, `FocusLayout`, `Atlas`, and `GraphZoom` models as the Mac overlay, drawn in a SwiftUI `Canvas`. Pinch to zoom, drag to pan, and tap a note to open it; in the atlas, tap a folder to fill the view. It works for a picked folder and for a sync-only Obsidian Sync vault ([docs](docs/IOS.md#screens-added-after-the-first-cut)).
