@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The outline auto-collapses branches that are off the path of the current heading: only the ancestor chain and that heading's own children stay open. Top-level rows stay visible. A branch you expand by hand stays open until the path leaves it.
 - In folder, neighbors, and vault scopes, a leading H1 is the note's title row and is not listed again as a child. In This note, that H1 is the root of the tree. Clicking the title row opens the note or scrolls to the top.
 
+### Removed
+- The Properties view: the tablecells title-bar button, Note ▸ Properties, Command Palette ▸ Properties, and <kbd>⌥⌘3</kbd>. It showed frontmatter and note stats in a popover. Frontmatter still appears at the top of the reader and can be edited in the note itself ([docs](docs/DESIGN.md)).
+
 ## [0.1.18] - 2026-11-25
 
 ### Added

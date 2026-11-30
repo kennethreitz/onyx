@@ -60,7 +60,6 @@ final class ShortcutStoreTests: XCTestCase {
         XCTAssertEqual(store.display(for: "bold"), "⌘B")
         XCTAssertEqual(store.display(for: "outline"), "⌥⌘1")
         XCTAssertEqual(store.display(for: "backlinks"), "⌥⌘2")
-        XCTAssertEqual(store.display(for: "props"), "⌥⌘3")
         XCTAssertEqual(store.display(for: "layout"), "⌥⌘0")
         XCTAssertEqual(store.display(for: "find"), "⌘F")
         XCTAssertEqual(store.display(for: "findreplace"), "⌥⌘F")

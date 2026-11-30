@@ -12,7 +12,7 @@ The page is the interface; everything else is summoned, and Esc puts it away.
   Folder segments are links (hover underline, pointer cursor): a click docks the Files
   sidebar, expands down to that folder, selects and scrolls to it, and opens its folder
   note (`Folder/Folder.md`, the folder-notes convention) when one exists. The last segment
-  copies `[[Note]]`. A tablecells button after the graph control opens the Properties popover (frontmatter and note stats; also Note ▸ Properties and ⌥⌘3).
+  copies `[[Note]]`.
 - **Footer** (auto-dims to ~40%, full on hover): files, switcher, graph, three-pane,
   read/edit, focus mode · sync and git · word count · outline. Counts sit with the
   status chips on the right. As the bar tightens they shrink in priority order
@@ -39,8 +39,7 @@ The page is the interface; everything else is summoned, and Esc puts it away.
   overlay, or right-edge peek (a pointer parked at the window's right edge used to keep
   re-summoning it). ⌥⌘I is caught ahead of the editor so it works while typing. Esc
   puts it away too. Backlinks, unlinked mentions, and relationship rows live in the
-  left sidebar’s Links tab (⌥⌘2). Properties live on the note (title-bar button, Note
-  menu, ⌥⌘3).
+  left sidebar’s Links tab (⌥⌘2).
 - **Title fade**: a paper-colored gradient sits behind the title path, so body text scrolls
   up into a soft fade instead of colliding with the path.
 - **Split panes**: a flat row (⌘D) or column (⇧⌘D) of up to four panes; a new split sets

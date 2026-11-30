@@ -325,7 +325,6 @@ struct OnyxApp: App {
             ShortcutMenus.button("inspector") { ws.toggleInspector() }
             ShortcutMenus.button("outline") { ws.toggleInspector() }
             ShortcutMenus.button("backlinks") { ws.toggleSidebar(.links) }
-            ShortcutMenus.button("props") { ws.toggleNoteProperties() }
             ShortcutMenus.button("layout") { ws.toggleWorkspaceLayout() }
             Divider()
             ShortcutMenus.button("sidenotes", title: ws.sidenotes ? "Footnotes at End" : "Footnotes as Sidenotes") { ws.sidenotes.toggle() }
@@ -366,7 +365,6 @@ struct OnyxApp: App {
         CommandMenu("Note") {
             ShortcutMenus.button("bookmark", title: ws.currentPath.map { ws.isBookmarked($0) } == true ? "Remove Bookmark" : "Bookmark") { ws.toggleBookmark() }
             ShortcutMenus.button("copy") { ws.copyWikilink() }
-            ShortcutMenus.button("props") { ws.toggleNoteProperties() }
             // Adjacent on purpose: ObsidianOptionMenu makes Open in Obsidian a hidden Option-alternate of Reveal in Finder.
             ShortcutMenus.button("finder") { ws.revealInFinder() }
             ShortcutMenus.button("obsidian") { ws.openInObsidian() }

@@ -12,6 +12,6 @@ The *focus graph* (<kbd>⌘G</kbd>) opens as an overlay on the current pane, ove
   <img src="focus-graph.png" alt="Focus graph centered on a note" width="85%">
 </p>
 
-The outline sidebar (<kbd>⌥⌘I</kbd> or <kbd>⌥⌘1</kbd>) shows the outline of the current note. The left sidebar’s Links tab (<kbd>⌥⌘2</kbd>) lists `partOf` / related rows, linked mentions, and, when expanded, unlinked mentions of the note's name, title, or aliases; clicking a row opens that note at the line, and Link (or Link all) turns an unlinked mention into a `[[wikilink]]`. The same mention lists appear at the bottom of the reader, where a mention is also clickable and has Link. Properties (frontmatter and note stats) are on the title-bar button, in the Note menu, and <kbd>⌥⌘3</kbd>. The footer shows a backlink count when you hover it.
+The outline sidebar (<kbd>⌥⌘I</kbd> or <kbd>⌥⌘1</kbd>) shows the outline of the current note. The left sidebar’s Links tab (<kbd>⌥⌘2</kbd>) lists `partOf` / related rows, linked mentions, and, when expanded, unlinked mentions of the note's name, title, or aliases; clicking a row opens that note at the line, and Link (or Link all) turns an unlinked mention into a `[[wikilink]]`. The same mention lists appear at the bottom of the reader, where a mention is also clickable and has Link. The footer shows a backlink count when you hover it.
 
 See also [keyboard shortcuts](shortcuts.md).

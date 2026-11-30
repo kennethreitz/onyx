@@ -280,7 +280,6 @@ enum PaletteCommands {
             item("inspector", title: "Show the outline sidebar") { ws.toggleInspector() },
             item("outline") { ws.toggleInspector() },
             item("backlinks", title: "Links (backlinks and unlinked mentions)") { ws.toggleSidebar(.links) },
-            item("props", title: "Properties") { ws.toggleNoteProperties() },
             item("graph", title: "Graph: focus on this note") { DispatchQueue.main.async { ws.toggleGraph(atlas: false) } },
             item("atlas", title: "Graph: atlas of the vault") { DispatchQueue.main.async { ws.toggleGraph(atlas: true) } },
             item("focus", title: ws.focusMode ? "Leave focus mode" : "Focus mode (just the text)") { ws.toggleFocusMode() },

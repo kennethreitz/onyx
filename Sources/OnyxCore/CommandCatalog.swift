@@ -116,7 +116,6 @@ public enum CommandCatalog {
         cmd("inspector", "Show Outline", .view, [.command("i", option: true)], "sidebar.right"),
         cmd("outline", "Outline", .view, [.command("1", option: true)], "list.bullet.indent"),
         cmd("backlinks", "Links", .view, [.command("2", option: true)], "link"),
-        cmd("props", "Properties", .view, [.command("3", option: true)], "tablecells"),
         cmd("layout", "Three-Pane Workspace", .view, [.command("0", option: true)], "rectangle.split.3x1"),
         cmd("sidenotes", "Footnotes as Sidenotes", .view, [], "text.append"),
         cmd("light", "Appearance: Light", .view, [], "sun.max"),
