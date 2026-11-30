@@ -81,11 +81,11 @@ final class TreePointerSessionTests: XCTestCase {
         XCTAssertEqual(t.mouseUp(), .none)
     }
 
-    func testPlainDragStartsAfterTheThresholdAndDoesNotClickOnMouseUp() {
+    func testPlainDragDoesNotStartEvenWhenDragIsSupported() {
         var s = TreePointerSession()
         XCTAssertEqual(s.mouseDown(command: false, canDrag: true), .clickNow)
         XCTAssertEqual(s.mouseDragged(distanceSquared: 15), .none)
-        XCTAssertEqual(s.mouseDragged(distanceSquared: 16), .startDrag)
+        XCTAssertEqual(s.mouseDragged(distanceSquared: 16), .none)
         XCTAssertEqual(s.mouseDragged(distanceSquared: 100), .none)
         XCTAssertEqual(s.mouseUp(), .none)
     }

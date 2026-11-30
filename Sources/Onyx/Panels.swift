@@ -199,19 +199,14 @@ struct TreeClickCatcher: NSViewRepresentable {
                 return
             }
             // Chevron clicks toggle immediately and are not a drag source.
-            // A regular click fires now so a folder stays expanded when you let go;
-            // the press stays armed so a follow-through drag can still pin the row.
+            // A regular click fires now so a folder stays expanded when you let go
+            // and is not armed for drag — a click-drag without ⌘ must not lift a preview.
             // A ⌘-click is deferred until mouse-up so a ⌘-drag can move files
-            // without toggling selection first.
+            // (or pin a row to Bookmarks) without toggling selection first.
             switch pointer.mouseDown(command: event.modifierFlags.contains(.command), canDrag: onCommandDrag != nil) {
             case .clickNow:
                 onClick?(event.modifierFlags)
-                if onCommandDrag != nil {
-                    pendingClick = event
-                    pendingPoint = loc
-                } else {
-                    pendingClick = nil
-                }
+                pendingClick = nil
             case .deferClick:
                 pendingClick = event
                 pendingPoint = loc
@@ -222,6 +217,7 @@ struct TreeClickCatcher: NSViewRepresentable {
             let loc = convert(event.locationInWindow, from: nil)
             let dx = loc.x - pendingPoint.x, dy = loc.y - pendingPoint.y
             guard pointer.mouseDragged(distanceSquared: Double(dx * dx + dy * dy)) == .startDrag else { return }
+            guard start.modifierFlags.contains(.command) || event.modifierFlags.contains(.command) else { return }
             let paths = onCommandDrag(path)
             guard !paths.isEmpty else { return }
             pendingClick = nil
@@ -669,20 +665,106 @@ struct NoteRow: View {
             GraphPreviewController.shared.close()
             if let line { ws.openNote(path, line: line + 1) } else { ws.openNote(path) }
         }
-        .modifier(VaultPathDraggable(url: ws.root?.appendingPathComponent(path)))
+        .modifier(VaultPathDraggable(url: ws.root?.appendingPathComponent(path), path: path))
     }
 }
 
-/// Makes a sidebar or inspector row draggable as a vault file URL so it can be
+/// Makes a sidebar or inspector row ⌘-draggable as a vault file URL so it can be
 /// pinned to Bookmarks (search, recent, backlinks) or dropped in Finder.
+/// A plain click-drag is left alone — it must not lift a drag preview.
 private struct VaultPathDraggable: ViewModifier {
     var url: URL?
+    var path: String? = nil
     func body(content: Content) -> some View {
         if let url {
-            content.draggable(url)
+            content.overlay(VaultPathDragCatcher(url: url, path: path))
         } else {
             content
         }
+    }
+}
+
+private struct VaultPathDragCatcher: NSViewRepresentable {
+    var url: URL
+    var path: String?
+    func makeNSView(context: Context) -> Catcher {
+        let v = Catcher()
+        v.apply(url: url, path: path)
+        return v
+    }
+    func updateNSView(_ v: Catcher, context: Context) { v.apply(url: url, path: path) }
+
+    final class Catcher: NSView, NSDraggingSource {
+        var url: URL?
+        var path: String?
+        private var pending: NSEvent?
+        private var pendingPoint: NSPoint = .zero
+        private var pointer = TreePointerSession()
+
+        func apply(url: URL, path: String?) {
+            self.url = url
+            self.path = path
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard bounds.contains(point) else { return nil }
+            guard let e = NSApp.currentEvent else { return nil }
+            // Only steal a ⌘-left-mouse-down so plain clicks and SwiftUI
+            // taps keep working; without ⌘ there is no drag affordance.
+            if e.type == .leftMouseDown,
+               e.modifierFlags.contains(.command),
+               !e.modifierFlags.contains(.control) {
+                return self
+            }
+            return nil
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            switch pointer.mouseDown(command: true, canDrag: url != nil) {
+            case .deferClick:
+                pending = event
+                pendingPoint = convert(event.locationInWindow, from: nil)
+            case .clickNow:
+                pending = nil
+            }
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard pending != nil, let url else { return }
+            let loc = convert(event.locationInWindow, from: nil)
+            let dx = loc.x - pendingPoint.x, dy = loc.y - pendingPoint.y
+            guard pointer.mouseDragged(distanceSquared: Double(dx * dx + dy * dy)) == .startDrag else { return }
+            pending = nil
+            beginDrag(url: url, event: event)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            pending = nil
+            _ = pointer.mouseUp()
+        }
+
+        private func beginDrag(url: URL, event: NSEvent) {
+            let pb = NSPasteboardItem()
+            if let path, !path.isEmpty {
+                pb.setString(path, forType: .onyxVaultPaths)
+            }
+            pb.setString(url.absoluteString, forType: .fileURL)
+            let item = NSDraggingItem(pasteboardWriter: pb)
+            let previewPath = path ?? url.lastPathComponent
+            let img = TreeDragPreview.image(paths: [previewPath], isFolder: { _ in false })
+            let size = img.size
+            let loc = convert(event.locationInWindow, from: nil)
+            item.draggingFrame = NSRect(x: loc.x - 16, y: loc.y - size.height / 2, width: size.width, height: size.height)
+            item.imageComponentsProvider = {
+                let c = NSDraggingImageComponent(key: .icon)
+                c.contents = img
+                c.frame = NSRect(origin: .zero, size: size)
+                return [c]
+            }
+            beginDraggingSession(with: [item], event: event, source: self)
+        }
+
+        func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
     }
 }
 

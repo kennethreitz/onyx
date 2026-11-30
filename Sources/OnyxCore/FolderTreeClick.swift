@@ -52,12 +52,13 @@ public enum TreeReveal {
 }
 
 
-/// Tracks a file-tree pointer press so a click fires once and a drag can still
-/// start after the movement threshold. A regular click fires on mouse-down
+/// Tracks a file-tree pointer press so a click fires once and a ⌘-drag can
+/// still start after the movement threshold. A regular click fires on mouse-down
 /// (the folder expands immediately) and must not fire again on mouse-up — that
 /// second toggle was a regression that made a folder snap back when you let go.
-/// A ⌘-click is deferred until mouse-up so a ⌘-drag can move files without
-/// toggling selection first.
+/// A plain click is not armed for drag, so a click-drag without ⌘ does not
+/// lift a preview. A ⌘-click is deferred until mouse-up so a ⌘-drag can move
+/// files (or pin a row to Bookmarks) without toggling selection first.
 public struct TreePointerSession: Equatable, Sendable {
     public enum Down: Equatable, Sendable { case clickNow, deferClick }
     public enum Drag: Equatable, Sendable { case startDrag, none }
@@ -73,7 +74,10 @@ public struct TreePointerSession: Equatable, Sendable {
     public init() {}
 
     public mutating func mouseDown(command: Bool, canDrag: Bool) -> Down {
-        mouseDown(deferClick: command && canDrag, canDrag: canDrag)
+        // File-tree rows only start a drag when ⌘ is held. Bookmark reorder
+        // still uses `mouseDown(deferClick:canDrag:)` directly, which can arm
+        // a plain drag.
+        mouseDown(deferClick: command && canDrag, canDrag: command && canDrag)
     }
 
     /// `deferClick` waits for mouse-up so a follow-through drag can start
