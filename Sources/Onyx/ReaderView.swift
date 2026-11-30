@@ -91,7 +91,7 @@ struct ReaderView: NSViewRepresentable {
         let wv = WKWebView(frame: .zero, configuration: cfg)
         wv.setValue(false, forKey: "drawsBackground")
         wv.navigationDelegate = context.coordinator
-        wv.allowsMagnification = true
+        wv.allowsMagnification = false
         context.coordinator.webView = wv
         context.coordinator.handler = handler
         wv.load(URLRequest(url: URL(string: "onyx://app/web/reader.html")!))
