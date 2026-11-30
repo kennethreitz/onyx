@@ -380,7 +380,7 @@ test('image CSS never upscales past the column, and the resize grip is styled', 
 });
 
 
-// --- Wide Mermaid / table scroll cues + lightbox --------------------------------
+// --- Wide Mermaid / table scroll cues --------------------------------
 
 const Tset = () => ctx.window.OnyxTypeset;
 
@@ -428,7 +428,7 @@ test('mermaidFit honors a measured label font when it differs from 15px', () => 
   assert.ok(Math.abs(scroll.scale - 13 / 18) < 1e-9);
 });
 
-test('reader CSS fades both overflow edges, hides the native bar, and styles the lightbox', () => {
+test('reader CSS fades both overflow edges and hides the native bar', () => {
   const css = fs.readFileSync(path.join(web, 'reader.css'), 'utf8');
   // The global rule hid native bars with display: none; mermaid/table use a custom 4px track.
   assert.match(css, /::-webkit-scrollbar \{ width: 0; height: 0; display: none; \}/);
@@ -440,13 +440,9 @@ test('reader CSS fades both overflow edges, hides the native bar, and styles the
   assert.match(css, /left: calc\(var\(--onyx-sl, 0px\) \+ 100% - 2\.2em\)/);
   assert.match(css, /left: var\(--onyx-sl, 0px\)/);
   assert.match(css, /padding-bottom: 8px/);
-  // Lightbox button is a real control, hidden until hover.
-  assert.match(css, /visibility: hidden/);
-  assert.match(css, /\.mermaid:hover \.onyx-zoom-hint/);
-  assert.match(css, /cursor: zoom-in/);
-  assert.match(css, /#onyx-lightbox/);
-  assert.match(css, /\.onyx-lb-backdrop/);
-  assert.match(css, /\.onyx-lb-close/);
+  assert.match(css, /img\[data-path\] \{ cursor: zoom-in; \}/);
+  assert.doesNotMatch(css, /#onyx-lightbox/);
+  assert.doesNotMatch(css, /onyx-zoom-hint/);
   assert.doesNotMatch(css, /up to ~25%/);
 });
 

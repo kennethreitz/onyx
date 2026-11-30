@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Clicking an Outline heading or title row while graph mode is open closes the graph first, then jumps to the target, with the same click-scroll hold.
 
 ### Changed
+- The reading view no longer pinch-zooms the page. Type-size zoom (⌘=/⌘-/⌘0 and Settings ▸ Reading) is unchanged; the graph, canvas, and attachment viewer still pinch-zoom ([docs](docs/reading.md)).
 - Outline scroll-spy is cheaper on long notes, so scrolling feels less jumpy. The reader no longer re-queries every heading and source-line block (or walks every page child looking for a sticky header, or posts a duplicate outline line) on each 60ms tick; it reuses those lists until the page is re-rendered or a fold changes what’s visible, and still uses the same margin-box landing line. The editor no longer re-parses the note or lays out every heading from the start of the file on each scroll frame — headings are cached until you type, layout is requested once through the visible area, and outline updates match the reader’s 60ms cadence. Auto-collapse of off-path outline branches no longer animates while you scroll (a manual chevron click still does). Vault file events are delivered off the main thread.
 - The right sidebar is outline-only: no tab bar, just the outline of the current note (with the existing scope menu, click-to-scroll, scroll-spy, auto-collapse, graph-dismiss, and index-heading dedupe). It stays always docked. <kbd>⌥⌘I</kbd> and <kbd>⌥⌘1</kbd> both show or hide it. Backlinks, unlinked mentions, and `partOf` / related rows move to a Links tab in the left sidebar (<kbd>⌥⌘2</kbd>). Properties (frontmatter and note stats) move to a popover on the note’s title bar, also in the Note menu and <kbd>⌥⌘3</kbd>. The left-sidebar Outline tab is gone; a remembered `onyx.sidebarTab` of `outline` is restored to Files. Version history stays in the git sidebar’s History tab and Version History; vault tags stay in the Tags tab; unlinked mentions also stay at the bottom of the reader ([docs](docs/navigation.md)).
 - The outline sidebar is always docked. The pin button and auto-hide overlay are gone; <kbd>⌥⌘I</kbd> still shows or hides it ([docs](docs/navigation.md)).
@@ -38,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In folder, neighbors, and vault scopes, a leading H1 is the note's title row and is not listed again as a child. In This note, that H1 is the root of the tree. Clicking the title row opens the note or scrolls to the top.
 
 ### Removed
+- Double-click (and the hover expand button) no longer opens a Mermaid diagram or wide table in a full-window lightbox. Figures still bleed and scroll in the pane when they are wider than the measure ([docs](docs/reading.md)).
 - The Properties view: the tablecells title-bar button, Note ▸ Properties, Command Palette ▸ Properties, and <kbd>⌥⌘3</kbd>. It showed frontmatter and note stats in a popover. Frontmatter still appears at the top of the reader and can be edited in the note itself ([docs](docs/DESIGN.md)).
 
 ## [0.1.18] - 2026-11-25
