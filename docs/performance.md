@@ -49,7 +49,7 @@ The editor's syntax highlighter lives in the app target (it needs AppKit), so it
 - **Typing in long notes** (30,000+ characters) restyles only the edited lines and the lines
   on either side, unless the edit changes something that reaches further: frontmatter, a code
   fence, a `%%` or `<!-- -->` comment, inline code, or a footnote reference. Then the whole note
-  is restyled, as before. The word count and the inspector's outline and properties follow
+  is restyled, as before. The word count and the outline sidebar follow
   long notes about 300 ms after you stop typing; shorter notes update on every keystroke.
 
 ## Checking a change keeps behavior identical

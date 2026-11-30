@@ -155,7 +155,6 @@ final class Workspace {
     var inspectorVisible = UserDefaults.standard.bool(forKey: "onyx.inspectorOpen") { didSet { if inspectorVisible != oldValue { chromeLog("inspectorVisible=\(inspectorVisible)") } } }
     /// The inspector is always docked. Older unpinned state is treated as pinned; `onyx.inspectorOpen` now means visibility only.
     var inspectorPinned = true
-    var notePropertiesOpen = false
     /// How far the Outline pane looks. Remembered across launches.
     var outlineScope: OutlineScope = OutlineScope(rawValue: UserDefaults.standard.string(forKey: "onyx.outlineScope") ?? "") ?? .note {
         didSet { if outlineScope != oldValue { UserDefaults.standard.set(outlineScope.rawValue, forKey: "onyx.outlineScope") } }
@@ -1700,12 +1699,6 @@ final class Workspace {
             else { if focusMode { toggleFocusMode() }; inspectorVisible = true; inspectorPinned = true; persistInspector() }
         }
         if inspectorVisible { syncOutlineTop() }
-    }
-    func toggleNoteProperties() {
-        guard currentPath != nil else { return }
-        if notePropertiesOpen { notePropertiesOpen = false; return }
-        if focusMode { toggleFocusMode() }
-        notePropertiesOpen = true
     }
     func hideInspector(animated: Bool = true) {
         let body = { self.inspectorVisible = false }

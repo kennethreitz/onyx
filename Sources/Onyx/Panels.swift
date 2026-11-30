@@ -841,60 +841,6 @@ struct LinksPane: View {
     }
 }
 
-/// Frontmatter and note stats for the open note (title-bar popover, Note menu, ⌥⌘3).
-struct PropertiesPane: View {
-    @Bindable var ws: Workspace
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if let note = ws.currentNote, let snap = ws.snapshot {
-                    let fm = Frontmatter.parse(ws.settledText)
-                    sectionTitle("Properties")
-                    if fm.properties.isEmpty { QuietEmpty(title: "No properties.", hint: "Frontmatter between --- lines at the top shows here.") }
-                    ForEach(fm.properties, id: \.self) { p in
-                        HStack(alignment: .firstTextBaseline) {
-                            Image(systemName: icon(p.value)).font(.system(size: 10)).foregroundStyle(Color.faint).frame(width: 14)
-                            Text(p.key).font(.system(size: 11.5)).foregroundStyle(Color.muted).frame(width: 84, alignment: .leading).lineLimit(1)
-                            Text(p.value.display).font(.system(size: 11.5)).foregroundStyle(Color.ink).textSelection(.enabled).lineLimit(4)
-                            Spacer(minLength: 0)
-                        }.padding(.horizontal, 14).padding(.vertical, 3)
-                    }
-                    sectionTitle("Note")
-                    let s = NoteParser.summarize(ws.settledText)
-                    info("Words", "\(s.wordCount)")
-                    info("Links out", "\(s.links.count)")
-                    info("Backlinks", "\(snap.backlinks[note.path]?.count ?? 0)")
-                    if !s.tags.isEmpty {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text("Tags").font(.system(size: 11.5)).foregroundStyle(Color.muted).frame(width: 98, alignment: .leading)
-                            TagChips(ws: ws, tags: s.tags)
-                            Spacer(minLength: 0)
-                        }.padding(.horizontal, 14).padding(.vertical, 3)
-                    }
-                    info("Modified", note.mtime.formatted(date: .abbreviated, time: .shortened))
-                    info("Created", note.ctime.formatted(date: .abbreviated, time: .omitted))
-                    info("Path", note.path)
-                } else {
-                    QuietEmpty(title: "Open a note to see its properties.", hint: "Frontmatter, word count, dates, and the file path.").padding(.top, Space.xs)
-                }
-            }.padding(.vertical, 8).thinScrollers()
-        }
-    }
-    func sectionTitle(_ s: String) -> some View {
-        Text(s.uppercased()).font(.system(size: 9.5, weight: .semibold)).tracking(0.8).foregroundStyle(Color.faint).padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 4)
-    }
-    func info(_ k: String, _ v: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(k).font(.system(size: 11.5)).foregroundStyle(Color.muted).frame(width: 98, alignment: .leading)
-            Text(v).font(.system(size: 11.5)).foregroundStyle(Color.ink).textSelection(.enabled).lineLimit(3)
-            Spacer(minLength: 0)
-        }.padding(.horizontal, 14).padding(.vertical, 2.5)
-    }
-    func icon(_ v: PropertyValue) -> String {
-        switch v { case .list: return "list.bullet"; case .number: return "number"; case .bool: return "checkmark.square"; case .string: return "text.alignleft" }
-    }
-}
-
 // MARK: - Git (obsidian-git, the essentials)
 
 struct GitPanel: View {
