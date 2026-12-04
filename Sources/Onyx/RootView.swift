@@ -206,7 +206,7 @@ struct RootView: View {
                     .overlay(alignment: .top) { Rectangle().fill(Color.hairline).frame(height: 0.8) }
                     .padding(.bottom, 14)
             } else if let t = ws.toast {
-                Text(t).font(.system(size: 11.5)).foregroundStyle(Color.muted).padding(.horizontal, 12).padding(.vertical, 6).panelChrome().padding(.bottom, 14)
+                Text(t).font(.system(size: 11.5)).foregroundStyle(Color.muted).padding(.horizontal, 12).padding(.vertical, 6).panelChrome(floating: true).padding(.bottom, 14)
                     .task(id: t) { try? await Task.sleep(nanoseconds: 2_800_000_000); withAnimation(Motion.quick) { ws.toast = nil } }
             }
         }
@@ -236,7 +236,7 @@ struct RootView: View {
                     Text("Every command is in the menu bar, too.").font(.system(size: 10.5)).foregroundStyle(Color.faint).padding(.top, 2)
                 }
                 .padding(14).frame(width: 330)
-                .panelChrome()
+                .panelChrome(floating: true)
                 .padding(.trailing, 16).padding(.bottom, 42)
             }
         }
@@ -373,7 +373,7 @@ struct RootView: View {
             .controlSize(.small)
             .padding(.horizontal, 14).padding(.vertical, 9)
             .frame(maxWidth: 620)
-            .panelChrome()
+            .panelChrome(floating: true)
             .padding(.top, 40)
             Spacer()
         }.frame(maxWidth: .infinity).transition(Motion.slide(.top))

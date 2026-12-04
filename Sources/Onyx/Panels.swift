@@ -2,17 +2,28 @@ import SwiftUI
 import OnyxCore
 
 /// The shared look of every summoned surface: paper, a hairline, a soft shadow.
+/// `floating` marks a summoned surface that hovers over the page (palettes, sync log, find &
+/// replace, the focus-mode toast, first-run hints, the conflict banner): those get Liquid Glass on
+/// macOS 26+. Docked panels (`pinned`) and large reading overlays (version history) stay solid.
 struct PanelChrome: ViewModifier {
     var pinned: Bool
+    var floating = false
     func body(content: Content) -> some View {
-        content
-            .background(Color.secondaryPaper)
-            .clipShape(RoundedRectangle(cornerRadius: pinned ? 0 : Radius.panel, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: pinned ? 0 : Radius.panel, style: .continuous).strokeBorder(Color.hairline, lineWidth: pinned ? 0 : 0.8))
-            .shadow(color: .black.opacity(pinned ? 0 : 0.10), radius: 18, x: 0, y: 8)
+        if floating && !pinned {
+            content.floatingGlass(radius: Radius.panel, fallback: .secondaryPaper,
+                                  stroke: (.hairline, 0.8), shadow: (0.10, 18, 8))
+        } else {
+            content
+                .background(Color.secondaryPaper)
+                .clipShape(RoundedRectangle(cornerRadius: pinned ? 0 : Radius.panel, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: pinned ? 0 : Radius.panel, style: .continuous).strokeBorder(Color.hairline, lineWidth: pinned ? 0 : 0.8))
+                .shadow(color: .black.opacity(pinned ? 0 : 0.10), radius: 18, x: 0, y: 8)
+        }
     }
 }
-extension View { func panelChrome(pinned: Bool = false) -> some View { modifier(PanelChrome(pinned: pinned)) } }
+extension View {
+    func panelChrome(pinned: Bool = false, floating: Bool = false) -> some View { modifier(PanelChrome(pinned: pinned, floating: floating)) }
+}
 
 /// Empty states share one quiet voice: a line of italic serif, and an optional hint of what fills it.
 struct QuietEmpty: View {

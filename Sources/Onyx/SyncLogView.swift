@@ -28,7 +28,7 @@ struct SyncLogView: View {
             }
         }
         .frame(width: 720)
-        .panelChrome()
+        .panelChrome(floating: true)
         .onKeyPress(.escape) { dismiss(); return .handled }
     }
 

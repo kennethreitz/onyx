@@ -184,9 +184,7 @@ struct FindBar: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(Color.paper, in: RoundedRectangle(cornerRadius: Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Color.hairline, lineWidth: 0.8))
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+        .floatingGlass(radius: Radius.card, fallback: .paper, stroke: (.hairline, 0.8), shadow: (0.12, 8, 2))
         .onAppear { field = .find }
         .onChange(of: ws.finder.focusToken) { field = .find; DispatchQueue.main.async { NSApp.keyWindow?.firstResponder.flatMap { $0 as? NSTextView }?.selectAll(nil) } }
         .onChange(of: ws.finder.query) { ws.finder.index = 0; ws.runFind(reveal: true) }

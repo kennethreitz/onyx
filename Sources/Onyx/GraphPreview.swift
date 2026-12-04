@@ -118,7 +118,7 @@ struct LinkPreviewCard: View {
             }
         }
         .frame(width: mode.size.width, height: mode.size.height)
-        .background(Color.paper)
+        .floatingGlass(radius: 0, fallback: .paper, stroke: nil, separateWindow: true)
         .onHover(perform: hover)
     }
 

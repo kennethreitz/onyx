@@ -80,9 +80,7 @@ struct LinkSuggestList: View {
             }
             .onChange(of: model.highlighted) { if let h = model.highlighted { proxy.scrollTo(h) } }
         }
-        .background(RoundedRectangle(cornerRadius: Radius.card).fill(Color.paper))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Color.hairline))
-        .clipShape(RoundedRectangle(cornerRadius: Radius.card))
+        .floatingGlass(radius: Radius.card, fallback: .paper, stroke: (.hairline, 1), separateWindow: true)
     }
     func row(_ s: LinkSuggestion, on: Bool) -> some View {
         HStack(spacing: 8) {
