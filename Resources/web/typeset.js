@@ -360,28 +360,76 @@
     return { mode: 'scroll', scale: minScale, layoutWidth: nw * minScale, scrollable: true };
   }
 
+  /** The inner scroller of a wide wrap, or the wrap itself if it has none. */
+  function scrollRoot(el) {
+    if (!el || typeof el.querySelector !== 'function') return el;
+    return el.querySelector(':scope > .onyx-scroll') || el;
+  }
+
+  /** Move the figure (SVG or table) into an inner `.onyx-scroll` so overflow
+      fades and the custom track can sit on the wrap without being in the
+      scroller's overflow (and fighting scrollLeft). The track, if present,
+      stays a direct child of the wrap. */
+  function ensureScroll(el) {
+    if (!el || typeof el.querySelector !== 'function') return el;
+    const existing = el.querySelector(':scope > .onyx-scroll');
+    if (existing) return existing;
+    const doc = (el.ownerDocument) || (typeof document !== 'undefined' ? document : null);
+    if (!doc || typeof doc.createElement !== 'function') return el;
+    const inner = doc.createElement('div');
+    inner.className = 'onyx-scroll';
+    const kids = [];
+    const list = el.childNodes;
+    const n = list && list.length != null ? list.length : 0;
+    for (let i = 0; i < n; i++) kids.push(list[i]);
+    for (let i = 0; i < kids.length; i++) {
+      const c = kids[i];
+      if (c && c.nodeType === 1 && c.classList && c.classList.contains('onyx-hscroll')) continue;
+      if (c && typeof inner.appendChild === 'function') inner.appendChild(c);
+    }
+    const track = el.querySelector(':scope > .onyx-hscroll');
+    if (typeof el.insertBefore === 'function') el.insertBefore(inner, track || null);
+    else if (typeof el.appendChild === 'function') el.appendChild(inner);
+    return inner;
+  }
+
+  function unwrapScroll(el) {
+    if (!el || typeof el.querySelector !== 'function') return;
+    const inner = el.querySelector(':scope > .onyx-scroll');
+    if (!inner) return;
+    while (inner.firstChild) {
+      if (typeof el.insertBefore === 'function') el.insertBefore(inner.firstChild, inner);
+      else break;
+    }
+    if (typeof inner.remove === 'function') inner.remove();
+    else if (inner.parentNode && inner.parentNode.removeChild) inner.parentNode.removeChild(inner);
+  }
+
   /** A 4px custom track/thumb. WebKit's overlay scrollbar is hidden globally
-      (`::-webkit-scrollbar { display: none }`) and is not reliable in WKWebView. */
-  function syncHScroll(el, overflow, max) {
-    let track = el.querySelector(':scope > .onyx-hscroll');
+      (`::-webkit-scrollbar { display: none }`) and is not reliable in WKWebView.
+      The track is a sibling of the inner scroller, pinned to the wrap. */
+  function syncHScroll(el, overflow, max, scroller) {
+    scroller = scroller || scrollRoot(el);
+    let track = el.querySelector && el.querySelector(':scope > .onyx-hscroll');
     if (!overflow) {
       if (track) track.remove();
       return;
     }
-    if (typeof el.appendChild !== 'function' || typeof document === 'undefined' || !document.createElement) return;
+    const doc = (el && el.ownerDocument) || (typeof document !== 'undefined' ? document : null);
+    if (typeof el.appendChild !== 'function' || !doc || !doc.createElement) return;
     if (!track) {
-      track = document.createElement('div');
+      track = doc.createElement('div');
       track.className = 'onyx-hscroll';
       track.setAttribute('aria-hidden', 'true');
-      const thumb = document.createElement('i');
+      const thumb = doc.createElement('i');
       track.appendChild(thumb);
       el.appendChild(track);
       const posFromX = (clientX) => {
         const r = track.getBoundingClientRect();
-        const tw = Math.max(24, r.width * r.width / el.scrollWidth);
+        const tw = Math.max(24, r.width * r.width / scroller.scrollWidth);
         const maxX = Math.max(1, r.width - tw);
         const x = clientX - r.left - tw / 2;
-        el.scrollLeft = max * Math.max(0, Math.min(1, x / maxX));
+        scroller.scrollLeft = max * Math.max(0, Math.min(1, x / maxX));
       };
       track.addEventListener('pointerdown', e => {
         e.preventDefault();
@@ -399,34 +447,32 @@
       });
     }
     const thumb = track.firstElementChild;
-    const tw = el.clientWidth;
-    const th = Math.max(24, tw * tw / el.scrollWidth);
-    const left = (tw - th) * (el.scrollLeft / max);
+    const tw = scroller.clientWidth;
+    const th = Math.max(24, tw * tw / scroller.scrollWidth);
+    const left = (tw - th) * (scroller.scrollLeft / max);
     thumb.style.width = th + 'px';
     thumb.style.transform = 'translateX(' + left + 'px)';
   }
 
   /** Mark a wrap as scrollable. Fades only on the side that still has hidden
       content (`.at-start` / `.at-end`). A 4px custom scrollbar is shown only
-      when the wrap actually overflows. */
+      when the wrap actually overflows. Overflow is measured on the inner
+      `.onyx-scroll` when present, so cue chrome on the wrap cannot change
+      scrollWidth mid-gesture. */
   function updateScrollCue(el) {
-    if (!el || el.clientWidth == null) return;
-    const max = el.scrollWidth - el.clientWidth;
+    if (!el) return;
+    const scroller = scrollRoot(el);
+    if (!scroller || scroller.clientWidth == null) return;
+    const max = scroller.scrollWidth - scroller.clientWidth;
     const overflow = max > 1;
     el.classList.toggle('is-scrollable', overflow);
-    el.classList.toggle('at-start', !overflow || el.scrollLeft <= 1);
-    el.classList.toggle('at-end', !overflow || el.scrollLeft >= max - 1);
-    // Overlays (fades, track, zoom button) are absolutely positioned inside
-    // the scroll container, so they would scroll with the content. Pin them
-    // to the visible edges by shifting them by the scroll offset.
-    if (el.style && typeof el.style.setProperty === 'function') {
-      el.style.setProperty('--onyx-sl', (overflow ? el.scrollLeft : 0) + 'px');
+    el.classList.toggle('at-start', !overflow || scroller.scrollLeft <= 1);
+    el.classList.toggle('at-end', !overflow || scroller.scrollLeft >= max - 1);
+    if (overflow && !scroller._onyxScrollCue) {
+      scroller.addEventListener('scroll', () => updateScrollCue(el), { passive: true });
+      scroller._onyxScrollCue = true;
     }
-    if (overflow && !el._onyxScrollCue) {
-      el.addEventListener('scroll', () => updateScrollCue(el), { passive: true });
-      el._onyxScrollCue = true;
-    }
-    syncHScroll(el, overflow, max);
+    syncHScroll(el, overflow, max, scroller);
   }
 
   /** Bleed / scroll only when the table's min-content (8em floors + nowrap
@@ -437,8 +483,10 @@
     page.querySelectorAll('.table-wrap').forEach(wrap => {
       const table = wrap.querySelector('table');
       if (!table) return;
+      const prevScroll = scrollRoot(wrap).scrollLeft || 0;
       wrap.classList.remove('table-wide', 'is-scrollable', 'at-end', 'at-start');
       clearBleed(wrap);
+      unwrapScroll(wrap);
       const available = wrap.clientWidth;
       if (!available) { updateScrollCue(wrap); return; }
       const prev = table.style.width;
@@ -448,6 +496,9 @@
       if (min > available + 0.5) {
         wrap.classList.add('table-wide');
         applyBleed(wrap, available);
+        const scroller = ensureScroll(wrap);
+        const max = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+        scroller.scrollLeft = Math.max(0, Math.min(prevScroll, max));
       }
       updateScrollCue(wrap);
     });
@@ -486,5 +537,5 @@
     layoutTables(page);
   }
 
-  window.OnyxTypeset = { apply, smarten, tie, smallCapsRanges, language, NUM, DATE, isCompact, layoutTables, sizeWideTables, updateScrollCue, mermaidFit, bleedSide, bleedRoom, applyBleed, clearBleed, MERMAID_FONT_PX, MERMAID_MIN_LABEL_PX };
+  window.OnyxTypeset = { apply, smarten, tie, smallCapsRanges, language, NUM, DATE, isCompact, layoutTables, sizeWideTables, updateScrollCue, mermaidFit, bleedSide, bleedRoom, applyBleed, clearBleed, scrollRoot, ensureScroll, unwrapScroll, MERMAID_FONT_PX, MERMAID_MIN_LABEL_PX };
 })();

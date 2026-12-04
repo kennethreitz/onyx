@@ -94,19 +94,35 @@ pre code .kw { font-weight: 700; }
    sidenote shift cannot hide the figure. A Mermaid figure is scaled to the
    bled width as long as node labels stay at least ~13px; only then does it
    scroll, starting at the left edge. Fitted (and smaller) diagrams are
-   centered; overflowing ones are not. */
+   centered; overflowing ones are not.
+
+   The wrap itself does not scroll. An inner `.onyx-scroll` is the scroller,
+   so the custom track and edge fades (absolutely positioned on the wrap)
+   stay pinned to the visible edges without writing `left` from `scrollLeft`
+   — that trick extended scrollWidth mid-gesture in WKWebView and made
+   diagrams jump. */
 .table-wide, .mermaid-wide {
   position: relative;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: visible;
   margin-left: min(0px, max(-8rem, calc(50% - 50vw + 1.2rem)));
   margin-right: min(0px, max(-8rem, calc(50% - 50vw + 1.2rem)));
+}
+.table-wide > .onyx-scroll,
+.mermaid-wide > .onyx-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  width: 100%;
+  min-width: 0;
 }
 
 /* Native bars stay hidden (the global `::-webkit-scrollbar { display: none }`
    wins in WKWebView even on a more specific rule). A custom 4px track is
    drawn by typeset.js when the wrap actually overflows. */
-.table-wide, .mermaid-wide { scrollbar-width: none; }
+.table-wide, .mermaid-wide,
+.table-wide > .onyx-scroll,
+.mermaid-wide > .onyx-scroll { scrollbar-width: none; }
 .table-wide.is-scrollable,
 .mermaid-wide.is-scrollable {
   /* Room for the 4px track so it does not cover the last row of the figure. */
@@ -114,9 +130,9 @@ pre code .kw { font-weight: 700; }
 }
 .onyx-hscroll {
   position: absolute;
-  left: var(--onyx-sl, 0px);
-  right: auto;
-  width: 100%;
+  left: 0;
+  right: 0;
+  width: auto;
   bottom: 0;
   height: 4px;
   z-index: 2;
@@ -135,9 +151,8 @@ pre code .kw { font-weight: 700; }
 }
 .onyx-hscroll:hover > i { background: color-mix(in srgb, var(--text-muted) 70%, transparent); }
 
-/* Fade only the side that still has hidden content. Absolutely positioned
-   descendants scroll with the content, so `--onyx-sl` (the wrap's scrollLeft,
-   set in updateScrollCue) pins the fades to the visible edges. */
+/* Fade only the side that still has hidden content. The fades live on the
+   wrap, which does not scroll, so they stay on the visible edges. */
 .table-wide.is-scrollable:not(.at-end)::after,
 .mermaid-wide.is-scrollable:not(.at-end)::after,
 .table-wide.is-scrollable:not(.at-start)::before,
@@ -152,13 +167,13 @@ pre code .kw { font-weight: 700; }
 }
 .table-wide.is-scrollable:not(.at-end)::after,
 .mermaid-wide.is-scrollable:not(.at-end)::after {
-  left: calc(var(--onyx-sl, 0px) + 100% - 2.2em);
-  right: auto;
+  left: auto;
+  right: 0;
   background: linear-gradient(to right, transparent, var(--background-primary));
 }
 .table-wide.is-scrollable:not(.at-start)::before,
 .mermaid-wide.is-scrollable:not(.at-start)::before {
-  left: var(--onyx-sl, 0px);
+  left: 0;
   background: linear-gradient(to left, transparent, var(--background-primary));
 }
 
@@ -332,13 +347,15 @@ a.file-open:hover { color: var(--text-normal) !important; }
    may use the bleed. A figure is scaled to the bled width as long as
    labels stay at least ~13px; only then does it scroll, starting at the
    left so every node is reachable. Small ones are not upscaled. Default
-   overflow is visible so a tight figure is not given a scrollbar. When
-   scrolling, justify-content is start so the full SVG width is reachable
-   (centering a too-wide flex child clips the start edge). */
-.mermaid { display: flex; justify-content: center; margin-top: 1.6em; margin-bottom: 1.6em; background: none !important; position: relative; }
-.mermaid:not(.mermaid-wide) { overflow: visible; }
-.mermaid svg { height: auto; flex: 0 0 auto; max-width: none; user-select: none; -webkit-user-select: none; }
-.mermaid-wide.is-scrollable { justify-content: flex-start; }
+   overflow is visible so a tight figure is not given a scrollbar.
+   Block layout (not flex): a scrolling flex box with justify-content
+   toggling between center and start made horizontal trackpad scrolling
+   jump in WKWebView. Fitted SVGs are centered with auto margins; a
+   scrolling SVG starts at the left. The pre itself must not scroll
+   (the global `pre { overflow-x: auto }` would nest a second scroller). */
+.mermaid { display: block; margin-top: 1.6em; margin-bottom: 1.6em; background: none !important; position: relative; overflow: visible; }
+.mermaid svg { display: block; height: auto; max-width: none; margin-left: auto; margin-right: auto; user-select: none; -webkit-user-select: none; }
+.mermaid-wide > .onyx-scroll svg { margin-left: 0; margin-right: 0; }
 .mermaid .node rect, .mermaid .node circle, .mermaid .node ellipse, .mermaid .node polygon, .mermaid .node path, .mermaid .cluster rect {
   fill: var(--background-primary) !important; stroke: var(--text-normal) !important; stroke-width: 1px !important; }
 .mermaid .edgePath .path, .mermaid .flowchart-link, .mermaid line { stroke: var(--text-normal) !important; }
