@@ -212,7 +212,7 @@ struct FindReplaceView: View {
             footer
         }
         .frame(width: 760)
-        .panelChrome()
+        .panelChrome(floating: true)
         .onAppear { field = .find; schedulePreview() }
         .onChange(of: model.focusToken) { field = .find; DispatchQueue.main.async { selectFindField() } }
         .onChange(of: model.query) { schedulePreview() }

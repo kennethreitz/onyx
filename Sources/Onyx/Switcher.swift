@@ -95,7 +95,7 @@ struct PaletteView: View {
             }
         }
         .frame(width: 640)
-        .panelChrome()
+        .panelChrome(floating: true)
         .onAppear {
             if query.isEmpty, !initialQuery.isEmpty { query = initialQuery }
             if let q = ProcessInfo.processInfo.environment["ONYX_SWITCHER_QUERY"], onCreate != nil { query = q }
