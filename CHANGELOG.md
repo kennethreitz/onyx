@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-04
+
+### Added
+- On macOS 26, floating overlays use Liquid Glass: the command palette, quick switcher, and other summoned palettes (move, merge, extract, jump to heading), find & replace, the find bar, the sync log, toasts, first-run hints, the conflict banner, the `[[` completion list, and link hover cards. Older macOS, and Reduce Transparency, keep the solid paper look. The sidebar, editor, and reader stay solid.
+
 ## [0.1.20] - 2026-12-03
 
 ### Fixed
