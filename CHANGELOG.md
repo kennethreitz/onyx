@@ -7,8 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.20] - 2026-12-03
+
 ### Fixed
-- Horizontal scrolling a wide Mermaid diagram in the reader no longer jumps around mid-gesture. The figure is a block box (not a scrolling flex container whose `justify-content` flipped while you scrolled). Overflow fades and the custom scrollbar sit on a non-scrolling shell around an inner scroller, so they no longer change `scrollWidth` by pinning `left` to `scrollLeft`. A relayout keeps the current `scrollLeft` instead of snapping back to the start, and horizontal overscroll stays inside the figure.
+- Horizontal scrolling a wide Mermaid diagram or wide table in the reader no longer jumps around mid-gesture. A Mermaid figure is a block box (not a scrolling flex container whose `justify-content` flipped while you scrolled). Overflow fades and the custom scrollbar sit on a non-scrolling shell around an inner scroller, so they no longer change `scrollWidth` by pinning `left` to `scrollLeft`. A relayout keeps the current `scrollLeft` instead of snapping back to the start, and horizontal overscroll stays inside the figure.
 
 ## [0.1.19] - 2026-11-30
 
