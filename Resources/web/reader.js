@@ -698,11 +698,20 @@
     const T = window.OnyxTypeset;
     const cue = T && T.updateScrollCue;
     const fitFn = T && T.mermaidFit;
+    const root = T && T.scrollRoot;
+    const ensure = T && T.ensureScroll;
+    const unwrap = T && T.unwrapScroll;
     page.querySelectorAll('pre.mermaid').forEach(node => {
       const svg = node.querySelector && node.querySelector('svg');
       if (!svg) return;
+      // Remember how far the user had scrolled before this relayout (a
+      // width change, font load, or ResizeObserver) so we do not snap
+      // back to the left mid-gesture. Read it before unwrapping.
+      const scroller0 = root ? root(node) : node;
+      const prevScroll = (scroller0 && scroller0.scrollLeft) || 0;
       node.classList.remove('mermaid-wide', 'is-scrollable', 'at-end', 'at-start');
       if (T && T.clearBleed) T.clearBleed(node);
+      if (unwrap) unwrap(node);
       svg.style.width = '';
       svg.style.height = '';
       svg.style.maxWidth = '';
@@ -738,14 +747,12 @@
       if (plan.mode === 'natural') {
         svg.style.width = natural + 'px';
         if (nh) svg.style.height = nh + 'px';
-        node.scrollLeft = 0;
         if (cue) cue(node);
         return;
       }
       if (plan.mode === 'fit') {
         svg.style.width = plan.layoutWidth + 'px';
         svg.style.height = nh ? (nh * plan.scale) + 'px' : 'auto';
-        node.scrollLeft = 0;
         if (cue) cue(node);
         return;
       }
@@ -753,17 +760,13 @@
       // includes the full SVG (no max-width, useMaxWidth already false).
       svg.style.width = plan.layoutWidth + 'px';
       if (nh) svg.style.height = (nh * plan.scale) + 'px';
-      // is-scrollable (flex-start) must be on before we measure scrollWidth,
-      // or a centered too-wide flex child clips the start edge.
+      const scroller = ensure ? ensure(node) : node;
       node.classList.add('is-scrollable');
-      // Overflowing content starts at the left edge so every node is
-      // reachable; only a figure that fits is centered (by flex).
-      const start = () => {
-        node.scrollLeft = 0;
-        if (cue) cue(node);
-      };
-      start();
-      requestAnimationFrame(start);
+      // A new figure starts at the left so every node is reachable; a
+      // relayout keeps the previous offset instead of snapping back.
+      const max = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+      scroller.scrollLeft = Math.max(0, Math.min(prevScroll, max));
+      if (cue) cue(node);
     });
   }
 

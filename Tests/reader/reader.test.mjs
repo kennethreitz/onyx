@@ -436,10 +436,15 @@ test('reader CSS fades both overflow edges and hides the native bar', () => {
   assert.match(css, /height: 4px/);
   assert.match(css, /is-scrollable:not\(\.at-end\)::after/);
   assert.match(css, /is-scrollable:not\(\.at-start\)::before/);
-  // Fades and the custom track are pinned to the visible edges via --onyx-sl.
-  assert.match(css, /left: calc\(var\(--onyx-sl, 0px\) \+ 100% - 2\.2em\)/);
-  assert.match(css, /left: var\(--onyx-sl, 0px\)/);
+  // Chrome lives on the wrap; the inner .onyx-scroll is the only scroller.
+  assert.match(css, /\.table-wide > \.onyx-scroll/);
+  assert.match(css, /\.mermaid-wide > \.onyx-scroll/);
+  assert.match(css, /overscroll-behavior-x: contain/);
   assert.match(css, /padding-bottom: 8px/);
+  // Mermaid is a block, not a scrolling flex box (that jumped mid-gesture).
+  assert.match(css, /\.mermaid \{ display: block;/);
+  assert.doesNotMatch(css, /display: flex; justify-content: center/);
+  assert.doesNotMatch(css, /--onyx-sl/);
   assert.match(css, /img\[data-path\] \{ cursor: zoom-in; \}/);
   assert.doesNotMatch(css, /#onyx-lightbox/);
   assert.doesNotMatch(css, /onyx-zoom-hint/);
@@ -514,13 +519,17 @@ test('applyBleed is symmetric and never exceeds the visible room on either side'
   assert.ok(room.right > room.left);
 });
 
-test('overflowing mermaid and tables start at scrollLeft 0, not centered', () => {
+test('overflowing mermaid and tables start at the left, and relayout keeps scrollLeft', () => {
   const js = fs.readFileSync(path.join(web, 'reader.js'), 'utf8');
   assert.doesNotMatch(js, /scrollLeft\s*=\s*max\s*\/\s*2/);
-  assert.match(js, /node\.scrollLeft = 0/);
+  // A new figure (prevScroll is 0) starts at the left; a relayout restores
+  // the clamped previous offset instead of snapping back on every layout / rAF.
+  assert.match(js, /prevScroll/);
+  assert.match(js, /scrollLeft = Math\.max\(0, Math\.min\(prevScroll, max\)\)/);
+  assert.doesNotMatch(js, /requestAnimationFrame\(start\)/);
 });
 
-test('updateScrollCue pins overlay offset to the wrap scrollLeft', () => {
+test('updateScrollCue does not pin overlays with --onyx-sl', () => {
   const T = Tset();
   const props = {};
   const el = {
@@ -535,10 +544,105 @@ test('updateScrollCue pins overlay offset to the wrap scrollLeft', () => {
     style: { setProperty(k, v) { props[k] = v; } },
   };
   T.updateScrollCue(el);
-  assert.equal(props['--onyx-sl'], '80px');
-  el.scrollLeft = 0;
+  assert.equal(props['--onyx-sl'], undefined);
+  assert.equal(el.classes.has('is-scrollable'), true);
+});
+
+test('ensureScroll wraps figure children and leaves the track as a sibling', () => {
+  const T = Tset();
+  const kids = [];
+  const make = (tag, className = '') => {
+    const node = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      className,
+      classList: {
+        contains(n) { return node.className.split(/\s+/).includes(n); },
+        add(n) { if (!this.contains(n)) node.className = (node.className + ' ' + n).trim(); },
+        remove(n) { node.className = node.className.split(/\s+/).filter(x => x !== n).join(' '); },
+        toggle(n, on) { if (on === false || (on === undefined && this.contains(n))) this.remove(n); else this.add(n); },
+      },
+      childNodes: [],
+      parentNode: null,
+      style: {},
+      get firstChild() { return this.childNodes[0] ?? null; },
+      appendChild(c) {
+        if (c.parentNode) c.parentNode.removeChild(c);
+        this.childNodes.push(c);
+        c.parentNode = this;
+        return c;
+      },
+      insertBefore(c, ref) {
+        if (c.parentNode) c.parentNode.removeChild(c);
+        const i = ref ? this.childNodes.indexOf(ref) : -1;
+        if (i < 0) this.childNodes.push(c);
+        else this.childNodes.splice(i, 0, c);
+        c.parentNode = this;
+        return c;
+      },
+      removeChild(c) {
+        const i = this.childNodes.indexOf(c);
+        if (i >= 0) this.childNodes.splice(i, 1);
+        c.parentNode = null;
+        return c;
+      },
+      remove() { if (this.parentNode) this.parentNode.removeChild(this); },
+      querySelector(sel) {
+        const want = sel.includes('onyx-hscroll') ? 'onyx-hscroll' : sel.includes('onyx-scroll') ? 'onyx-scroll' : null;
+        if (!want) return null;
+        return this.childNodes.find(c => c.classList && c.classList.contains(want)) || null;
+      },
+    };
+    return node;
+  };
+  const wrap = make('pre', 'mermaid mermaid-wide');
+  wrap.ownerDocument = { createElement(tag) { return make(tag); } };
+  const svg = make('svg');
+  const track = make('div', 'onyx-hscroll');
+  wrap.appendChild(svg);
+  wrap.appendChild(track);
+  const inner = T.ensureScroll(wrap);
+  assert.equal(inner.className, 'onyx-scroll');
+  assert.equal(inner.parentNode, wrap);
+  assert.equal(svg.parentNode, inner);
+  assert.equal(track.parentNode, wrap);
+  assert.equal(T.scrollRoot(wrap), inner);
+  // Unwrap puts the SVG back and drops the inner scroller; the track stays.
+  T.unwrapScroll(wrap);
+  assert.equal(svg.parentNode, wrap);
+  assert.equal(track.parentNode, wrap);
+  assert.equal(wrap.querySelector(':scope > .onyx-scroll'), null);
+});
+
+test('updateScrollCue measures overflow on the inner scroller', () => {
+  const T = Tset();
+  const inner = {
+    clientWidth: 100,
+    scrollWidth: 300,
+    scrollLeft: 80,
+    addEventListener(type) { inner.listened = type; },
+  };
+  const el = {
+    clientWidth: 100,
+    scrollWidth: 100, // wrap itself does not scroll
+    scrollLeft: 0,
+    className: '',
+    classes: new Set(),
+    classList: { toggle(name, on) { if (on) el.classes.add(name); else el.classes.delete(name); } },
+    querySelector(sel) { return sel.includes('onyx-scroll') ? inner : null; },
+    addEventListener() { throw new Error('scroll listener should be on the inner scroller'); },
+  };
   T.updateScrollCue(el);
-  assert.equal(props['--onyx-sl'], '0px');
+  assert.equal(el.classes.has('is-scrollable'), true);
+  assert.equal(el.classes.has('at-start'), false);
+  assert.equal(el.classes.has('at-end'), false);
+  assert.equal(inner.listened, 'scroll');
+  inner.scrollLeft = 0;
+  T.updateScrollCue(el);
+  assert.equal(el.classes.has('at-start'), true);
+  inner.scrollLeft = 200;
+  T.updateScrollCue(el);
+  assert.equal(el.classes.has('at-end'), true);
 });
 
 // --- OpenDyslexic typeface ----------------------------------------------------
