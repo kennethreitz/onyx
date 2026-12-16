@@ -27,6 +27,22 @@ struct MarkdownHighlighter {
         return p
     }
 
+    /// Width of a list item's source prefix as the editor draws it: each tab advances to the
+    /// next tab stop (28 pt by default in TextKit), every other character by its own glyph
+    /// width plus the editor's kerning. Wrapped continuation lines hang at this offset, so
+    /// they line up under the item's text at any nesting depth, with tabs or spaces.
+    static func prefixWidth(_ prefix: String, font: NSFont, kern: CGFloat, paragraph: NSParagraphStyle) -> CGFloat {
+        var interval = paragraph.defaultTabInterval
+        if interval <= 0 { interval = paragraph.tabStops.first?.location ?? 28 }
+        if interval <= 0 { interval = 28 }
+        var x: CGFloat = 0
+        for ch in prefix {
+            if ch == "\t" { x = ((x / interval).rounded(.down) + 1) * interval; continue }
+            x += (String(ch) as NSString).size(withAttributes: [.font: font]).width + kern
+        }
+        return max(0, x)
+    }
+
     var baseAttributes: [NSAttributedString.Key: Any] {
         [.font: Theme.editorFont(), .foregroundColor: Theme.ink, .paragraphStyle: baseParagraph(),
          .kern: Theme.editorKern, .ligature: 0, .baselineOffset: (lineHeight - Theme.editorBodySize * 1.3) / 2]
@@ -136,17 +152,22 @@ struct MarkdownHighlighter {
                 }
             }
             if trimmed == "---" || trimmed == "***" || trimmed == "___" { ts.addAttributes([.foregroundColor: Theme.faint], range: lr) }
-            if let m = line.range(of: #"^\s*([-*+]|\d+[.)])\s"#, options: .regularExpression) {
-                let len = line.utf16.distance(from: m.lowerBound, to: m.upperBound)
+            if let prefix = ListHangingIndent.prefix(of: line) {
+                let len = prefix.utf16.count
                 ts.addAttributes([.foregroundColor: Theme.faint], range: NSRange(location: lr.location, length: len))
                 // hanging indent for wrapped list lines
-                let p = baseParagraph(indent: CGFloat(len) * Theme.editorFont().advancement(forGlyph: 0).width.nonZero(8.4))
+                let base = baseParagraph()
+                let p = baseParagraph(indent: Self.prefixWidth(prefix, font: Theme.editorFont(), kern: Theme.editorKern, paragraph: base))
                 ts.addAttributes([.paragraphStyle: p], range: lr)
-                let rest = line[m.upperBound...]
-                if rest.hasPrefix("[x]") || rest.hasPrefix("[X]") {
-                    ts.addAttributes([.foregroundColor: Theme.faint], range: NSRange(location: lr.location + len, length: lr.length - len))
-                } else if rest.hasPrefix("[ ]") {
-                    ts.addAttributes([.foregroundColor: Theme.muted], range: NSRange(location: lr.location + len, length: 3))
+                // A checked task's text is faint, an open box muted (as before; the prefix is faint).
+                if let mk = line.range(of: #"^\s*([-*+]|\d+[.)])\s*"#, options: .regularExpression) {
+                    let markerEnd = line.utf16.distance(from: line.utf16.startIndex, to: mk.upperBound.samePosition(in: line.utf16)!)
+                    let rest = line[mk.upperBound...]
+                    if rest.hasPrefix("[x]") || rest.hasPrefix("[X]") {
+                        ts.addAttributes([.foregroundColor: Theme.faint], range: NSRange(location: lr.location + markerEnd, length: lr.length - markerEnd))
+                    } else if rest.hasPrefix("[ ]") {
+                        ts.addAttributes([.foregroundColor: Theme.muted], range: NSRange(location: lr.location + markerEnd, length: 3))
+                    }
                 }
             }
         }
