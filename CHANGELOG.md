@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-12-16
+
+### Security
+- The reader and canvas pages now have a Content-Security-Policy, so HTML inside a note (for example `<img onerror=…>`) can no longer run script; only Onyx's own scripts load. Inline styles, local and remote images and media, and https embeds such as YouTube still work.
+- The reader and canvas ignore messages sent from embedded iframes, which WebKit also lets talk to the app's message handlers. Only the page itself is listened to.
+- Links clicked in the reader that open outside Onyx are now limited to http, https, and mailto. `onyx://` and `obsidian://` links are still handled inside Onyx; `file://` and other apps' URL schemes are dropped.
+- The `onyx://` handler that serves vault files now resolves symlinks and checks the vault root with a trailing slash, so it no longer serves a neighboring folder that shares the vault's name prefix (such as `~/Notes-old`) or follows a symlink inside the vault to a file outside it.
+
+Thanks to [Toni Lampela](https://github.com/kennethreitz/onyx/pull/1) for these fixes ([#1](https://github.com/kennethreitz/onyx/pull/1)).
+
 ## [0.1.22] - 2026-12-16
 
 ### Fixed
