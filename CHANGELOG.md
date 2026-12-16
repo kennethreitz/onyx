@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- ⌘W now closes the focused pane whenever the window is split, even while the command palette, the quick switcher, or the graph shown inside a pane is open. Before, ⌘W in those cases closed the whole window instead. The open palette or switcher is dismissed along with the pane. With one pane, ⌘W still closes the window, and ⌘W in Settings or other auxiliary windows still closes that window.
+
 ## [0.1.23] - 2026-12-16
 
 ### Security

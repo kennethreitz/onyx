@@ -578,8 +578,11 @@ struct RootView: View {
             }
             // Close pane when split; otherwise let the event through so ⌘W (the default) can close the window.
             // Keyed to the main Onyx window, so the same chord in Settings still closes Settings.
-            if KeyChord.matches(e, command: "closepane"), ws.isSplit,
-               e.window != nil, e.window === MainWindow.current, ws.overlay == .none {
+            // Overlays (command palette, quick switcher, the graph shown inside a pane) don't change this:
+            // while split, ⌘W still closes the focused pane rather than the whole window.
+            if KeyChord.matches(e, command: "closepane"),
+               CloseShortcut.action(isVaultWindow: e.window != nil && e.window === MainWindow.current, isSplit: ws.isSplit) == .closePane {
+                if ws.overlay != .none, ws.overlay != .graph { ws.show(.none) }
                 ws.closePane(); return nil
             }
             // Inspector, even while the editor has focus (NSTextView would otherwise
