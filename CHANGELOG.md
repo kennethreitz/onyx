@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- In the editor, wrapped continuation lines of list items now hang under the item's own text (after `- `, `1. `, or `- [ ] `) at every nesting depth, including items indented with tabs, `*`, `+`, numbered, and task items.
+
 ## [0.1.21] - 2026-12-04
 
 ### Added
