@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - The focus graph, the atlas, and link hover cards are set like a plate. One pool of slate sits behind the note you’re on; links stay ink; ring guides are hairline circles. Atlas regions are a flat tint with an inner ruled circle, the name in letterspaced small caps (the same face as a PDF running head), a short rule in the region’s color, and an italic count. Focus · Atlas, Folders · Tags, Filter, and Find use that running head. The canvas still stays still unless a transition is already running ([docs](docs/graph.md)).
 
+### Fixed
+- CriticMarkup Accept / Reject no longer sits above a gap that drops the hover before you can click; the chip is flush to the span with a short hit-area bridge underneath.
+
 ## [0.1.24] - 2026-12-16
 
 ### Fixed
