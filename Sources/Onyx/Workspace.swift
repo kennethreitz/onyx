@@ -4,7 +4,7 @@ import Observation
 import OnyxCore
 
 enum ViewMode: String { case read, edit }
-enum Overlay: Equatable { case none, switcher, palette, graph, moveTo, syncLog, headings, merge, extract, versionHistory, findReplace }
+enum Overlay: Equatable { case none, switcher, palette, graph, moveTo, syncLog, headings, merge, extract, versionHistory, findReplace, criticReview }
 enum SidebarTab: String, CaseIterable, Identifiable {
     case files, search, recent, bookmarks, tags, links, git
     var id: String { rawValue }
@@ -1501,6 +1501,26 @@ final class Workspace {
         let new = edit.applied(to: text)
         guard new != text else { return }
         _ = applyNoteText(new, to: path, action: accept ? "Accept Change" : "Reject Change")
+    }
+
+    /// Open (or close) the CriticMarkup review overlay for the current note.
+    func toggleCriticReview() {
+        if overlay == .criticReview {
+            show(.none)
+            return
+        }
+        guard currentPath?.lowercased().hasSuffix(".md") == true, !isCanvas, !isBase, !isFile else {
+            toast = "Open a Markdown note to review CriticMarkup."
+            return
+        }
+        withAnimation(Motion.overlay) { overlay = .criticReview }
+    }
+
+    /// Scroll the open editor/reader to a CriticMarkup span.
+    func revealCritic(_ span: CriticSpan) {
+        let line = CriticMarkup.lineIndex(of: span.range.location, in: text)
+        editorJump = line
+        scrollRequest = ScrollRequest(line: Double(line), id: (scrollRequest?.id ?? 0) + 1)
     }
 
     /// Write `new` to a vault note. If that note is open in the editor, the change goes

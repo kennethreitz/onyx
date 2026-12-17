@@ -81,6 +81,7 @@ public enum CommandCatalog {
         cmd("critic-sub", "Suggest Substitution", .format, [], "arrow.left.arrow.right"),
         cmd("critic-mark", "Mark for Review", .format, [], "highlighter"),
         cmd("critic-comment", "Add Review Comment", .format, [], "text.quote"),
+        cmd("critic-review", "Review CriticMarkup", .view, [.command("c", shift: true)], "checkmark.bubble"),
         cmd("wikilink", "Insert Wikilink", .format, [], "link"),
         cmd("mdlink", "Insert Markdown Link", .format, [], "link.badge.plus"),
         cmd("h1", "Heading 1", .format, [], "textformat.size"),

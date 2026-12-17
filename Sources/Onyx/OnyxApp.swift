@@ -321,6 +321,7 @@ struct OnyxApp: App {
             ShortcutMenus.button("tags") { ws.toggleSidebar(.tags) }
             ShortcutMenus.button("git") { ws.toggleSidebar(.git) }
             ShortcutMenus.button("notehistory") { ws.showNoteHistory() }
+            ShortcutMenus.button("critic-review", disabled: ws.currentPath?.lowercased().hasSuffix(".md") != true || ws.isCanvas || ws.isBase || ws.isFile) { ws.toggleCriticReview() }
             Divider()
             ShortcutMenus.button("inspector") { ws.toggleInspector() }
             ShortcutMenus.button("outline") { ws.toggleInspector() }
