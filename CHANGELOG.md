@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - CriticMarkup Accept / Reject no longer sits above a gap that drops the hover before you can click; the chip is flush to the span with a short hit-area bridge underneath.
+- Accept / Reject (and Link mention from the reader) are undoable with <kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd> while reading; before, the rewrite skipped the editor undo stack.
 
 ## [0.1.24] - 2026-12-16
 

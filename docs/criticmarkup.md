@@ -16,7 +16,7 @@ Obsidian’s highlighter (`==like this==`, without braces) is unchanged. CriticM
 
 ## In the reader
 
-Additions wash green, deletions strike through in muted ink, substitutions show both, and comments sit as a quiet italic note. Hover a span for **Accept** and **Reject**. One undo undoes the rewrite (⌘Z), the same path as linking an unlinked mention.
+Additions wash green, deletions strike through in muted ink, substitutions show both, and comments sit as a quiet italic note. Hover a span for **Accept** and **Reject**. <kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd> undo and redo the rewrite while you stay in reading view (the same path as linking an unlinked mention).
 
 Print and hover-card previews show the markup without the buttons.
 
