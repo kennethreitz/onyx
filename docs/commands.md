@@ -56,6 +56,11 @@ Replace in Vault opens a preview of every match, grouped by note, with per-match
 | Toggle Highlight | — |
 | Toggle Inline Code | — |
 | Toggle Comment | <kbd>⌘/</kbd> |
+| Suggest Addition | — |
+| Suggest Deletion | — |
+| Suggest Substitution | — |
+| Mark for Review | — |
+| Add Review Comment | — |
 | Insert Wikilink | — |
 | Insert Markdown Link | — |
 | Heading 1 | — |

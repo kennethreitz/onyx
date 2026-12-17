@@ -190,8 +190,41 @@ struct MarkdownHighlighter {
         }
         each(Self.strike) { m in ts.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: Theme.muted], range: m.range(at: 2)) }
         each(Self.highlight) { m in
+            // CriticMarkup `{==…==}` is styled below; bare `==` is Obsidian's highlighter.
+            let at = m.range.location
+            if at > 0, (s as NSString).character(at: at - 1) == 0x7B { return }
             ts.addAttributes([.backgroundColor: Theme.highlight], range: m.range(at: 2))
             ts.addAttributes(faint, range: m.range(at: 1)); ts.addAttributes(faint, range: m.range(at: 3))
+        }
+        // CriticMarkup: proposed edits. Markers faint; content washed (add / del / sub / mark / note).
+        for span in CriticMarkup.find(s) {
+            guard let r = clip(span.fullRange) else { continue }
+            let mark = NSIntersectionRange(span.range, r)
+            if mark.length > 0 {
+                let inner = NSRange(location: span.range.location + 3, length: max(0, span.range.length - 6))
+                let wash = NSIntersectionRange(inner, r).length > 0 ? NSIntersectionRange(inner, r) : mark
+                switch span.kind {
+                case .addition:
+                    ts.addAttributes([.backgroundColor: NSColor(hex: 0x3f7a5c, alpha: 0.14)], range: wash)
+                case .deletion:
+                    ts.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: Theme.muted, .backgroundColor: NSColor(hex: 0xa8423c, alpha: 0.10)], range: wash)
+                case .substitution:
+                    ts.addAttributes([.backgroundColor: NSColor(hex: 0x5a7a9e, alpha: 0.12)], range: wash)
+                case .highlight:
+                    ts.addAttributes([.backgroundColor: Theme.highlight], range: wash)
+                case .comment:
+                    ts.addAttributes([.foregroundColor: Theme.muted, .obliqueness: 0.15], range: wash)
+                }
+                let head = NSRange(location: span.range.location, length: min(3, span.range.length))
+                let tailLoc = NSMaxRange(span.range) - 3
+                if tailLoc >= span.range.location {
+                    if let h = clip(head) { ts.addAttributes(faint, range: h) }
+                    if let t = clip(NSRange(location: tailLoc, length: 3)) { ts.addAttributes(faint, range: t) }
+                }
+            }
+            if let cr = span.commentRange, let c = clip(cr) {
+                ts.addAttributes([.foregroundColor: Theme.faint, .obliqueness: 0.15], range: c)
+            }
         }
         each(Self.mark) { m in
             let name = (s as NSString).substring(with: m.range(at: 1)).lowercased()

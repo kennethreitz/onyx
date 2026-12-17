@@ -301,6 +301,10 @@ struct ReaderView: NSViewRepresentable {
                 if let l = body["line"] as? Double { ws.reportOutline(paneID, l) }
             case "diffExpand":
                 if let i = body["index"] as? Int { onDiffExpand?(i) }
+            case "critic":
+                if !preview, let raw = body["raw"] as? String {
+                    ws.resolveCritic(raw: raw, occurrence: body["occ"] as? Int ?? 0, accept: body["accept"] as? Bool ?? true)
+                }
             default: break
             }
         }

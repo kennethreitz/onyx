@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- CriticMarkup in the note: `{++add++}`, `{--delete--}`, `{~~old~>new~~}`, `{==mark==}`, and `{>>comment<<}`. The reader draws them; hover for Accept and Reject, which rewrite the source as one undoable edit. A comment may cling to a mark. Format ▸ Suggest Addition / Deletion / Substitution, Mark for Review, and Add Review Comment wrap the selection. Obsidian’s bare `==highlight==` is unchanged ([docs](docs/criticmarkup.md)).
+
 ### Changed
 - The focus graph, the atlas, and link hover cards are set like a plate. One pool of slate sits behind the note you’re on; links stay ink; ring guides are hairline circles. Atlas regions are a flat tint with an inner ruled circle, the name in letterspaced small caps (the same face as a PDF running head), a short rule in the region’s color, and an italic count. Focus · Atlas, Folders · Tags, Filter, and Find use that running head. The canvas still stays still unless a transition is already running ([docs](docs/graph.md)).
 

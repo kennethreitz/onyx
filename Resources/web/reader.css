@@ -226,6 +226,45 @@ mark.hltr-yellow { background: #FFF3A3A6; } mark.hltr-green { background: #BBFAB
 mark.hltr-blue { background: #ADCCFFA6; } mark.hltr-purple { background: #D2B3FFA6; } mark.hltr-grey { background: #CACFD9A6; }
 .theme-dark mark[class^="hltr-"] { color: #1a1a18; }
 
+/* CriticMarkup: proposed edits in the note. Accept / Reject sit above the span. */
+.critic {
+  position: relative; display: inline; padding: 0.05em 0.12em;
+  border-radius: 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.critic-add { background: color-mix(in srgb, #3f7a5c 14%, transparent); }
+.critic-del { background: color-mix(in srgb, #a8423c 12%, transparent); }
+.critic-sub { background: color-mix(in srgb, #5a7a9e 10%, transparent); }
+.critic-mark mark.critic-hl { background: var(--highlight); }
+.critic-comment { background: color-mix(in srgb, var(--text-faint) 10%, transparent); }
+.critic ins { text-decoration: none; background: color-mix(in srgb, #3f7a5c 18%, transparent); padding: 0 0.06em; }
+.critic del { text-decoration: line-through; color: var(--text-muted); background: color-mix(in srgb, #a8423c 12%, transparent); padding: 0 0.06em; }
+.critic-sub del { margin-right: 0.2em; }
+.critic-note {
+  font-family: var(--font-interface); font-size: 0.82em; font-style: italic;
+  color: var(--text-muted); margin-left: 0.35em; white-space: nowrap;
+}
+.critic-note::before { content: "· "; }
+.critic-actions {
+  display: none; position: absolute; left: 0; bottom: calc(100% + 2px); z-index: 4;
+  gap: 4px; padding: 2px; background: var(--background-primary);
+  border: 0.8px solid var(--border); border-radius: 5px;
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--text-normal) 8%, transparent);
+  font-family: var(--font-interface); font-size: 10.5px; line-height: 1;
+}
+.critic:hover > .critic-actions, .critic:focus-within > .critic-actions { display: inline-flex; }
+.critic-actions button {
+  appearance: none; border: 0; background: transparent; color: var(--text-muted);
+  padding: 3px 7px; border-radius: 3px; cursor: pointer; letter-spacing: 0.02em;
+}
+.critic-actions button:hover { color: var(--text-normal); background: color-mix(in srgb, var(--text-normal) 6%, transparent); }
+.critic-actions .critic-accept:hover { color: #3f7a5c; }
+.critic-actions .critic-reject:hover { color: #a8423c; }
+body.print .critic-actions { display: none !important; }
+.theme-dark .critic-add { background: color-mix(in srgb, #82c49e 16%, transparent); }
+.theme-dark .critic-del { background: color-mix(in srgb, #e2827a 14%, transparent); }
+.theme-dark .critic ins { background: color-mix(in srgb, #82c49e 22%, transparent); }
+.theme-dark .critic del { background: color-mix(in srgb, #e2827a 16%, transparent); }
+
 .tag { font-family: var(--font-monospace); font-size: 0.9em; color: var(--text-muted); text-decoration: none; cursor: pointer; }
 .tag:hover { color: var(--text-normal); }
 

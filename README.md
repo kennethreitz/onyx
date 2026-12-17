@@ -14,6 +14,7 @@ A native Mac app for your Obsidian vault, typeset like a book.</p>
 ---
 
 - **Typeset reading** — small caps, collision-free sidenotes, hyphenation, `$` / `$$` math, the page as a book
+- **CriticMarkup** — propose an edit in the note (`{++add++}`, `{--delete--}`, `{~~old~>new~~}`, `{==mark==}`, `{>>comment<<}`); Accept or Reject in the reader; agents can suggest without rewriting the file ([docs](docs/criticmarkup.md))
 - **Linter** — tidy Markdown like Obsidian Linter: one undoable edit for the current note, a preview before linting a folder, and optional lint on save ([docs](docs/linter.md))
 - **Read Aloud** — the current note or your selection, from the command palette, with macOS voices
 - **Drag, drop, and paste attachments.** Drop files from Finder, drop images from a browser, or paste a screenshot. Each one is copied to your attachments folder and linked as `![[…]]`, following Obsidian's Files and links settings ([docs](docs/attachments.md))
@@ -65,6 +66,7 @@ make install ARCH=arm64 # one slice (arm64 or x86_64)
 ## Docs
 
 - [Reading](docs/reading.md) — typography, sidenotes, PDF and print
+- [CriticMarkup](docs/criticmarkup.md) — proposed edits in the note, Accept and Reject
 - [Graph and atlas](docs/graph.md)
 - [Bases](docs/bases.md)
 - [Canvas and Kanban](docs/boards.md)

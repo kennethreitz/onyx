@@ -885,3 +885,25 @@ test('scroll-spy cache helpers are exported and a miss then a hit agree', () => 
   assert.equal(a, b);
   assert.equal(b, c);
 });
+
+test('CriticMarkup: additions, deletions, substitutions, marks, comments', () => {
+  const out = html('A {++new++} and {--old--} and {~~a~>b~~} and {==hi==}{>>why<<} and {>>alone<<}.');
+  assert.match(out, /class="critic critic-add"/);
+  assert.match(out, /<ins>new<\/ins>/);
+  assert.match(out, /class="critic critic-del"/);
+  assert.match(out, /<del>old<\/del>/);
+  assert.match(out, /class="critic critic-sub"/);
+  assert.match(out, /<del>a<\/del><ins>b<\/ins>/);
+  assert.match(out, /class="critic critic-mark"/);
+  assert.match(out, /class="critic-hl">hi<\/mark>/);
+  assert.match(out, /class="critic-note">why<\/span>/);
+  assert.match(out, /class="critic critic-comment"/);
+  assert.match(out, /class="critic-note">alone<\/span>/);
+});
+
+test('CriticMarkup leaves bare ==highlight== alone', () => {
+  const out = html('plain ==lit== and {==reviewed==}.');
+  assert.match(out, /<mark>lit<\/mark>/);
+  assert.match(out, /class="critic critic-mark"/);
+  assert.match(out, /class="critic-hl">reviewed<\/mark>/);
+});

@@ -98,10 +98,79 @@
     name: 'highlight', level: 'inline',
     start(src) { const i = src.indexOf('=='); return i < 0 ? undefined : i; },
     tokenizer(src) {
+      // CriticMarkup `{==…==}` is handled by the critic extension; bare `==` is Obsidian's.
+      if (src.startsWith('{==')) return;
       const m = /^==(?=\S)([\s\S]*?\S)==/.exec(src);
       if (m) return { type: 'highlight', raw: m[0], tokens: this.lexer.inlineTokens(m[1]) };
     },
     renderer(t) { return `<mark>${this.parser.parseInline(t.tokens)}</mark>`; }
+  };
+
+  // CriticMarkup: proposed edits in the note. Accept / Reject rewrite the source.
+  // Raws live in criticRaws (not in HTML attributes) so multiline spans stay intact.
+  // `occ` is the n-th identical raw string; Swift matches the same way.
+  let criticRaws = [];
+  let criticRawCount = Object.create(null);
+  const critic = {
+    name: 'critic', level: 'inline',
+    start(src) {
+      const m = src.match(/\{\+\+|\{--|\{~~|\{==|\{>>/);
+      return m ? m.index : undefined;
+    },
+    tokenizer(src) {
+      const kinds = [
+        { re: /^\{\+\+([\s\S]*?)\+\+\}/, kind: 'addition' },
+        { re: /^\{\-\-([\s\S]*?)\-\-\}/, kind: 'deletion' },
+        { re: /^\{~\~([\s\S]*?)~>([\s\S]*?)\~\~\}/, kind: 'substitution' },
+        { re: /^\{==([\s\S]*?)==\}/, kind: 'highlight' },
+        { re: /^\{>>([\s\S]*?)<<\}/, kind: 'comment' },
+      ];
+      for (const k of kinds) {
+        const m = k.re.exec(src);
+        if (!m) continue;
+        let raw = m[0], comment = '';
+        if (k.kind !== 'comment') {
+          const rest = src.slice(m[0].length);
+          const c = /^\{>>([\s\S]*?)<<\}/.exec(rest);
+          if (c) { comment = c[1]; raw += c[0]; }
+        }
+        const occ = criticRawCount[raw] || 0;
+        criticRawCount[raw] = occ + 1;
+        const id = criticRaws.length;
+        criticRaws.push(raw);
+        const tok = { type: 'critic', raw, kind: k.kind, comment, occ, id };
+        if (k.kind === 'substitution') {
+          tok.old = m[1]; tok.neu = m[2];
+          tok.oldTokens = this.lexer.inlineTokens(m[1]);
+          tok.newTokens = this.lexer.inlineTokens(m[2]);
+        } else {
+          tok.text = m[1];
+          tok.tokens = this.lexer.inlineTokens(m[1]);
+        }
+        if (comment) tok.commentTokens = this.lexer.inlineTokens(comment);
+        return tok;
+      }
+    },
+    renderer(t) {
+      const note = t.comment
+        ? `<span class="critic-note">${this.parser.parseInline(t.commentTokens)}</span>` : '';
+      const actions = (P && !P.preview)
+        ? `<span class="critic-actions" contenteditable="false"><button type="button" class="critic-accept" data-id="${t.id}" data-occ="${t.occ}">Accept</button><button type="button" class="critic-reject" data-id="${t.id}" data-occ="${t.occ}">Reject</button></span>`
+        : '';
+      if (t.kind === 'addition') {
+        return `<span class="critic critic-add">${actions}<ins>${this.parser.parseInline(t.tokens)}</ins>${note}</span>`;
+      }
+      if (t.kind === 'deletion') {
+        return `<span class="critic critic-del">${actions}<del>${this.parser.parseInline(t.tokens)}</del>${note}</span>`;
+      }
+      if (t.kind === 'substitution') {
+        return `<span class="critic critic-sub">${actions}<del>${this.parser.parseInline(t.oldTokens)}</del><ins>${this.parser.parseInline(t.newTokens)}</ins>${note}</span>`;
+      }
+      if (t.kind === 'highlight') {
+        return `<span class="critic critic-mark">${actions}<mark class="critic-hl">${this.parser.parseInline(t.tokens)}</mark>${note}</span>`;
+      }
+      return `<span class="critic critic-comment">${actions}<span class="critic-note">${this.parser.parseInline(t.tokens)}</span></span>`;
+    }
   };
   const tag = {
     name: 'tag', level: 'inline',
@@ -161,10 +230,10 @@
   // is a line break; blank lines still separate paragraphs. Code, tables and list structure are
   // unaffected (marked only applies it to inline text).
   const mainMarked = new marked.Marked({ gfm: true, breaks: true });
-  mainMarked.use({ extensions: [wikilink, highlight, tag], renderer });
+  mainMarked.use({ extensions: [wikilink, critic, highlight, tag], renderer });
   if (window.markedFootnote) mainMarked.use(markedFootnote({ description: 'Notes', refMarkers: false }));
   const embedMarked = new marked.Marked({ gfm: true, breaks: true });
-  embedMarked.use({ extensions: [wikilink, highlight, tag], renderer });
+  embedMarked.use({ extensions: [wikilink, critic, highlight, tag], renderer });
 
   /** GFM table rows split on `|`. Pipes inside `[[wikilinks]]` (alias
       separators, escaped or not) must not become cell breaks — Obsidian
@@ -1052,6 +1121,8 @@
   window.Onyx = {
     render(payload) {
       P = payload;
+      criticRaws = [];
+      criticRawCount = Object.create(null);
       hideGrip(true);
       document.body.className = (payload.dark ? 'theme-dark' : 'theme-light') + (payload.sidenotes ? ' sidenotes' : '') + (payload.preview ? ' preview' : '') + typesetClasses(payload.typeset);
       document.documentElement.classList.toggle('dark', !!payload.dark);
@@ -1252,6 +1323,18 @@
     post({ type: 'previewEnd' });
     const expand = e.target.closest('button.onyx-diff-expand');
     if (expand) { e.preventDefault(); post({ type: 'diffExpand', index: +expand.dataset.index }); return; }
+    const accept = e.target.closest('button.critic-accept');
+    if (accept) {
+      e.preventDefault();
+      post({ type: 'critic', accept: true, raw: criticRaws[+accept.dataset.id] || '', occ: +accept.dataset.occ || 0 });
+      return;
+    }
+    const reject = e.target.closest('button.critic-reject');
+    if (reject) {
+      e.preventDefault();
+      post({ type: 'critic', accept: false, raw: criticRaws[+reject.dataset.id] || '', occ: +reject.dataset.occ || 0 });
+      return;
+    }
     const dv = e.target.closest('input[type=checkbox][data-dv-task]');
     if (dv) { e.preventDefault(); post({ type: 'dvtask', path: dv.dataset.path || '', index: +dv.dataset.index }); return; }
     const cb = e.target.closest('input[type=checkbox][data-task]');
