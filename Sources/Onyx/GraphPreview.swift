@@ -207,18 +207,13 @@ struct GraphPreviewCard: View {
             }
             let tone = n.role == .related ? Color.cursorBlue : Color.ink
             let opacity = n.role == .sibling ? 0.18 : (hot == n.path ? 0.65 : 0.34)
-            if hot == n.path || n.role == .parent || n.role == .part {
-                GraphLamp.understroke(&ctx, line, color: tone, width: hot == n.path ? 4.2 : 2.6, alpha: hot == n.path ? 0.16 : 0.06)
-            }
             ctx.stroke(line, with: .color(tone.opacity(opacity)), style: style)
         }
         var taken: [CGRect] = []
         let order = graph.nodes.sorted { a, b in (a.path == hot ? 0 : (a.role == .center ? 1 : (a.role == .sibling ? 3 : 2))) < (b.path == hot ? 0 : (b.role == .center ? 1 : (b.role == .sibling ? 3 : 2))) }
-        for n in graph.nodes where n.role == .center || hot == n.path {
-            let p = point(n, s)
-            let r: CGFloat = n.role == .center ? 7 : 4.6
-            let tint = n.role == .center ? Color.cursorBlue : ClusterPalette.color(n.path.split(separator: "/").first.map(String.init) ?? "vault")
-            GraphLamp.wash(&ctx, at: p, radius: r * (n.role == .center ? 3.6 : 2.6), color: n.role == .center ? tint : Color.cursorBlue, strength: n.role == .center ? 0.34 : 0.26)
+        GraphPlate.pool(&ctx, at: cp, radius: 28, alpha: 0.13)
+        if let hot, let n = graph.nodes.first(where: { $0.path == hot }), n.role != .center {
+            GraphPlate.pool(&ctx, at: point(n, s), radius: 16, alpha: 0.1)
         }
         for n in graph.nodes {
             let p = point(n, s)
@@ -226,7 +221,6 @@ struct GraphPreviewCard: View {
             let tint = n.role == .center ? Color.cursorBlue : ClusterPalette.color(n.path.split(separator: "/").first.map(String.init) ?? "vault")
             let rect = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
             ctx.fill(Path(ellipseIn: rect), with: .color(tint.opacity(n.role == .sibling ? 0.34 : 0.92)))
-            if n.role != .sibling { GraphLamp.catchlight(&ctx, rect: rect, alpha: n.role == .center ? 0.24 : 0.14) }
             if hot == n.path { ctx.stroke(Path(ellipseIn: rect.insetBy(dx: -3, dy: -3)), with: .color(Color.cursorBlue), lineWidth: 1) }
         }
         // labels by priority (hovered, center, relations, siblings); a label that would collide waits for hover
