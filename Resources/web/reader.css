@@ -245,11 +245,16 @@ mark.hltr-blue { background: #ADCCFFA6; } mark.hltr-purple { background: #D2B3FF
 }
 .critic-note::before { content: "· "; }
 .critic-actions {
-  display: none; position: absolute; left: 0; bottom: calc(100% + 2px); z-index: 4;
+  /* Flush to the span (no air gap): a gap drops :hover before the pointer reaches Accept/Reject. */
+  display: none; position: absolute; left: 0; bottom: 100%; z-index: 4;
   gap: 4px; padding: 2px; background: var(--background-primary);
   border: 0.8px solid var(--border); border-radius: 5px;
   box-shadow: 0 1px 4px color-mix(in srgb, var(--text-normal) 8%, transparent);
   font-family: var(--font-interface); font-size: 10.5px; line-height: 1;
+}
+/* Invisible bridge under the chip so subpixel gaps and a slow pointer still keep :hover. */
+.critic-actions::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 8px;
 }
 .critic:hover > .critic-actions, .critic:focus-within > .critic-actions { display: inline-flex; }
 .critic-actions button {
