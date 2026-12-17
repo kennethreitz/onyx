@@ -1493,6 +1493,16 @@ final class Workspace {
         flushSave()
     }
 
+    /// Accept or reject a CriticMarkup span in the open note. One undoable edit.
+    func resolveCritic(raw: String, occurrence: Int, accept: Bool) {
+        guard !isCanvas, !isBase, !isFile, let path = currentPath else { return }
+        guard let span = CriticMarkup.span(in: text, raw: raw, occurrence: occurrence) else { renderToken += 1; return }
+        let edit = CriticMarkup.resolve(text, span: span, accept: accept)
+        let new = edit.applied(to: text)
+        guard new != text else { return }
+        _ = applyNoteText(new, to: path, action: accept ? "Accept Change" : "Reject Change")
+    }
+
     /// Write `new` to a vault note. If that note is open in the editor, the change goes
     /// through the text view so ⌘Z can undo it; unfocused split panes stay in sync.
     @discardableResult

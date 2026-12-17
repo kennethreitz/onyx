@@ -151,14 +151,16 @@ rather than invent numbers; the page itself is typeset by the reader and editor 
   (terracotta, ochre, olive, sage, teal, violet, plum, rose) with light and dark variants.
   Regions on the map get collision-free hues (largest first, ≥2 hue steps apart when it can).
   Slate blue is reserved for the current note. Focus-graph dots borrow their region's hue.
-- **Light**: the page is lit from the upper middle and falls off toward the edges. The current
-  note and each link carry a radial wash in their color that dies into the paper; filled dots
-  catch a small highlight, and spokes have a wider, fainter stroke underneath. Atlas regions
-  are watercolor discs, stronger in the middle. Hover cards use the same washes. Nothing
-  animates on its own; the canvas stays static unless a transition is already running.
-- **Labels**: region titles are large bold serif at the centroid, with a paper halo and a
-  faint tinted outline, fading and shrinking as sub-regions take over. Every label is
-  collision-checked and haloed.
+- **Plate**: the current note is the only light on the page, a quiet pool of slate that dies
+  into the paper. Links stay ink. Ring guides are hairline circles. Atlas regions are a flat
+  tint with an inner ruled circle; color stays in the circle. Hover cards use the same pool.
+  Nothing animates on its own; the canvas stays static unless a transition is already running.
+- **Labels**: the focus note’s folder sits above it in letterspaced small caps (LM Roman Caps,
+  the PDF running head). Its name is the display serif below the dot. Atlas region titles are
+  the same small caps, in ink, with a short rule in the region’s color and an italic count.
+  They fade and shrink as sub-regions take over. Every label is collision-checked and haloed
+  in paper. The graph’s own chrome — Focus · Atlas, Folders · Tags, Filter, Find — is that
+  same running head.
 - **Orphans** are hidden by default. Filter → Show orphans draws them as faint satellites
   just outside their region's rim (no list).
 - The canvas is static unless a transition is running; the TimelineView only exists while
