@@ -151,6 +151,11 @@ rather than invent numbers; the page itself is typeset by the reader and editor 
   (terracotta, ochre, olive, sage, teal, violet, plum, rose) with light and dark variants.
   Regions on the map get collision-free hues (largest first, ≥2 hue steps apart when it can).
   Slate blue is reserved for the current note. Focus-graph dots borrow their region's hue.
+- **Light**: the page is lit from the upper middle and falls off toward the edges. The current
+  note and each link carry a radial wash in their color that dies into the paper; filled dots
+  catch a small highlight, and spokes have a wider, fainter stroke underneath. Atlas regions
+  are watercolor discs, stronger in the middle. Hover cards use the same washes. Nothing
+  animates on its own; the canvas stays static unless a transition is already running.
 - **Labels**: region titles are large bold serif at the centroid, with a paper halo and a
   faint tinted outline, fading and shrinking as sub-regions take over. Every label is
   collision-checked and haloed.

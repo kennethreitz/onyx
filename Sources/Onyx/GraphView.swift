@@ -48,7 +48,7 @@ struct Camera: Equatable { var zoom: Double; var pan: SIMD2<Double> }
 /// stay hidden until Filter → Show orphans (satellites, no list). In the atlas, double-click
 /// a folder circle to fill the view, or double-click empty space (or Esc) to fit all;
 /// Esc still closes the overlay when the whole vault is already in view. Hover graph cards
-/// are unchanged (title-bar button, links, inspector).
+/// use the same lamp: a wash behind the note, and a catch of light on the dots.
 struct GraphView: View {
     @Bindable var ws: Workspace
     /// In a pane beside notes rather than as an overlay: keys stay with the editor, scroll only
@@ -326,6 +326,7 @@ struct GraphView: View {
         let m = matches
         return Canvas { ctx, sz in
             guard let g = store.index else { return }
+            GraphLamp.page(&ctx, sz)
             if ws.graphAtlas { drawAtlas(&ctx, g, c, m) } else { drawFocus(&ctx, g, c, now, m) }
         }
         .contentShape(Rectangle())
@@ -488,7 +489,7 @@ struct GraphView: View {
         func dimmed(_ i: Int) -> Bool { hover != nil && !hoverN.contains(i) && i != f }
         let center = screen(cp, c)
 
-        // faint ring guides, like a printed diagram
+        // faint ring guides, like a printed diagram under a lamp
         let r1 = layout.filter { $0.ring == 1 }.map { simd_length($0.pos) }.max() ?? 0
         let r2 = layout.filter { $0.ring == 2 }.map { simd_length($0.pos) }.min() ?? 0
         for (r, o) in [(r1, 0.07), (r2, 0.045)] where r > 0 {
@@ -499,7 +500,10 @@ struct GraphView: View {
         for (i, p0) in exiting {
             let p = p0 + (cp - p0) * t * 0.4
             let s = screen(p, c); let r = nodeRadius(g.degree[i]) * c.zoom * (1 - t)
-            if r > 0.3 { ctx.fill(Path(ellipseIn: CGRect(x: s.x - r, y: s.y - r, width: r * 2, height: r * 2)), with: .color(ink.opacity(0.4 * (1 - t)))) }
+            if r > 0.3 {
+                GraphLamp.wash(&ctx, at: s, radius: r * 2.1, color: ink, strength: 0.14 * (1 - t))
+                ctx.fill(Path(ellipseIn: CGRect(x: s.x - r, y: s.y - r, width: r * 2, height: r * 2)), with: .color(ink.opacity(0.4 * (1 - t))))
+            }
         }
         // edges: second ring to its parents (hairlines), first ring among itself, center spokes
         let ring1 = layout.filter { $0.ring == 1 }
@@ -511,6 +515,7 @@ struct GraphView: View {
                 guard let q = pos[par] else { continue }
                 let hot = hover == n.node || hover == par
                 var path = Path(); path.move(to: screen(p, c)); path.addLine(to: screen(q, c))
+                if hot { GraphLamp.understroke(&ctx, path, color: ink, width: 3.2, alpha: 0.14 * a) }
                 ctx.stroke(path, with: .color(ink.opacity((hot ? 0.55 : (hover == nil ? 0.10 : 0.04)) * a)), lineWidth: hot ? 0.9 : 0.5)
             }
         }
@@ -521,7 +526,9 @@ struct GraphView: View {
                 var path = Path(); path.move(to: screen(p, c))
                 path.addQuadCurve(to: screen(q, c), control: screen((p + q) * 0.35 + cp * 0.3, c))
                 let kind = g.edgeKind(n.node, j)
-                ctx.stroke(path, with: .color((kind == .related ? accent : ink).opacity(hot ? 0.5 : (hover == nil ? (kind == .link ? 0.07 : 0.14) : 0.03))),
+                let tone = kind == .related ? accent : ink
+                if hot { GraphLamp.understroke(&ctx, path, color: tone, width: 3.4, alpha: 0.12) }
+                ctx.stroke(path, with: .color(tone.opacity(hot ? 0.5 : (hover == nil ? (kind == .link ? 0.07 : 0.14) : 0.03))),
                            style: StrokeStyle(lineWidth: kind == .partOf ? 0.95 : 0.6, dash: kind == .related ? [1.5, 3] : []))
             }
         }
@@ -539,6 +546,7 @@ struct GraphView: View {
             case .link: style = n.outgoing ? StrokeStyle(lineWidth: w) : StrokeStyle(lineWidth: w, dash: [3, 3])
             }
             let tone = kind == .related ? accent : (kind == .partOf ? Color.muted : ink)
+            GraphLamp.understroke(&ctx, path, color: tone, width: w + (hot ? 5.5 : 3.6), alpha: (hot ? 0.18 : (hover == nil ? 0.08 : 0.025)) * a)
             ctx.stroke(path, with: .color(tone.opacity((hot ? 0.75 : (hover == nil ? (kind == .link ? 0.32 : 0.42) : 0.1)) * a)), style: style)
             if kind == .partOf {
                 // a small open chevron halfway along, pointing child → parent
@@ -561,18 +569,31 @@ struct GraphView: View {
             let s = screen(p, c)
             let a = (from[n.node] == nil ? t : 1) * (dimmed(n.node) ? 0.25 : 1)
             let r = nodeRadius(g.degree[n.node], ring: n.ring) * max(0.7, min(c.zoom, 1.4))
+            let tint = n.ring == 0 ? accent : ClusterPalette.color(g.folders[n.node].split(separator: "/").first.map(String.init) ?? "vault")
+            let hotNode = hover == n.node
+            let washReach = r * (n.ring == 0 ? 3.8 : (hotNode ? 2.9 : (n.ring == 2 ? 1.65 : 2.35)))
+            var wash = (n.ring == 0 ? 0.38 : (n.ring == 2 ? 0.11 : 0.2)) * a
+            if hotNode { wash *= 1.7 }
+            if m.contains(n.node), n.ring != 0 { wash *= 1.35 }
+            GraphLamp.wash(&ctx, at: s, radius: washReach, color: tint, strength: wash)
+        }
+        for n in order.reversed() {
+            guard let p = pos[n.node] else { continue }
+            let s = screen(p, c)
+            let a = (from[n.node] == nil ? t : 1) * (dimmed(n.node) ? 0.25 : 1)
+            let r = nodeRadius(g.degree[n.node], ring: n.ring) * max(0.7, min(c.zoom, 1.4))
             let rect = CGRect(x: s.x - r, y: s.y - r, width: r * 2, height: r * 2)
+            let tint = n.ring == 0 ? accent : ClusterPalette.color(g.folders[n.node].split(separator: "/").first.map(String.init) ?? "vault")
             if n.ring == 0 {
-                ctx.fill(Path(ellipseIn: rect.insetBy(dx: -5, dy: -5)), with: .color(accent.opacity(0.14)))
                 ctx.fill(Path(ellipseIn: rect), with: .color(accent))
+                GraphLamp.catchlight(&ctx, rect: rect, alpha: 0.26)
             } else if n.ring == 1 && !n.outgoing {
                 // linked *from* this note only: a hollow ring, like a citation
                 ctx.fill(Path(ellipseIn: rect), with: .color(Color.paper))
-                let tint = ClusterPalette.color(g.folders[n.node].split(separator: "/").first.map(String.init) ?? "vault")
                 ctx.stroke(Path(ellipseIn: rect), with: .color(tint.opacity(0.95 * a)), lineWidth: 1.3)
             } else {
-                let tint = ClusterPalette.color(g.folders[n.node].split(separator: "/").first.map(String.init) ?? "vault")
                 ctx.fill(Path(ellipseIn: rect), with: .color(tint.opacity((n.ring == 2 ? 0.5 : 0.92) * a)))
+                if n.ring == 1 { GraphLamp.catchlight(&ctx, rect: rect, alpha: 0.18 * a) }
             }
             if m.contains(n.node) { ctx.stroke(Path(ellipseIn: rect.insetBy(dx: -3.5, dy: -3.5)), with: .color(accent), lineWidth: 1.2) }
         }
@@ -655,10 +676,12 @@ struct GraphView: View {
             let isHover = hoverCluster == ci
             let hasCurrent = currentIdx.map { cl.members.contains($0) } ?? false
             if cl.level == 0 {
-                ctx.fill(Path(ellipseIn: rect), with: .color(tint.opacity(0.07 + (isHover && subA < 0.5 ? 0.05 : 0))))
-                ctx.stroke(Path(ellipseIn: rect), with: .color(tint.opacity(0.55)), lineWidth: hasCurrent ? 1.4 : 0.9)
+                let core = 0.16 + (isHover && subA < 0.5 ? 0.07 : 0) + (hasCurrent ? 0.04 : 0)
+                GraphLamp.region(&ctx, rect: rect, color: tint, core: core, rim: 0.03)
+                ctx.stroke(Path(ellipseIn: rect), with: .color(tint.opacity(hasCurrent ? 0.72 : 0.55)), lineWidth: hasCurrent ? 1.4 : 0.9)
             } else if subA > 0.01 {
-                ctx.fill(Path(ellipseIn: rect), with: .color(tint.opacity((0.06 + (isHover ? 0.05 : 0)) * subA * (1 - noteA * 0.4))))
+                let fade = subA * (1 - noteA * 0.4)
+                GraphLamp.region(&ctx, rect: rect, color: tint, core: (0.12 + (isHover ? 0.06 : 0)) * fade, rim: 0.025 * fade)
                 ctx.stroke(Path(ellipseIn: rect), with: .color(tint.opacity(0.4 * subA)), style: StrokeStyle(lineWidth: 0.7, dash: noteA > 0.5 ? [2, 3] : []))
             }
         }
@@ -677,8 +700,20 @@ struct GraphView: View {
             if let h = hover, let hp = a.notePos[h] {
                 for j in g.neighbors(h) { if let q = a.notePos[j] {
                     var path = Path(); path.move(to: screen(hp, c)); path.addLine(to: screen(q, c))
+                    GraphLamp.understroke(&ctx, path, color: ink, width: 3.4, alpha: 0.14)
                     ctx.stroke(path, with: .color(ink.opacity(0.5)), lineWidth: 0.7)
                 } }
+            }
+            for (i, p) in a.notePos where i == currentIdx || i == hover || m.contains(i) {
+                let s = screen(p, c)
+                guard view.contains(s) else { continue }
+                let r = nodeRadius(g.degree[i]) * min(1.5, max(0.5, rel / 3.5))
+                let tint = a.noteCluster[i].map { colors[$0] } ?? ink
+                if i == currentIdx {
+                    GraphLamp.wash(&ctx, at: s, radius: r * 3.4, color: accent, strength: 0.36 * noteA)
+                } else {
+                    GraphLamp.wash(&ctx, at: s, radius: r * 2.6, color: i == hover ? accent : tint, strength: (i == hover ? 0.28 : 0.16) * noteA)
+                }
             }
             for (i, p) in a.notePos {
                 let s = screen(p, c)
@@ -688,17 +723,18 @@ struct GraphView: View {
                 let rect = CGRect(x: s.x - r, y: s.y - r, width: r * 2, height: r * 2)
                 let tint = a.noteCluster[i].map { colors[$0] } ?? ink
                 if i == currentIdx {
-                    ctx.fill(Path(ellipseIn: rect.insetBy(dx: -4, dy: -4)), with: .color(accent.opacity(0.18 * noteA)))
                     ctx.fill(Path(ellipseIn: rect), with: .color(accent.opacity(noteA)))
+                    GraphLamp.catchlight(&ctx, rect: rect, alpha: 0.24 * noteA)
                 } else {
                     ctx.fill(Path(ellipseIn: rect), with: .color(tint.opacity(noteA * (dim ? 0.2 : 0.9))))
+                    if i == hover { GraphLamp.catchlight(&ctx, rect: rect, alpha: 0.2 * noteA) }
                 }
                 if m.contains(i) { ctx.stroke(Path(ellipseIn: rect.insetBy(dx: -3, dy: -3)), with: .color(accent), lineWidth: 1.2) }
             }
         } else if !m.isEmpty || currentIdx != nil {
             for i in m.union(currentIdx.map { [$0] } ?? []) { if let p = a.notePos[i] {
                 let s = screen(p, c); let r = i == currentIdx ? 3.6 : 2.6
-                if i == currentIdx { ctx.fill(Path(ellipseIn: CGRect(x: s.x - r - 3, y: s.y - r - 3, width: r * 2 + 6, height: r * 2 + 6)), with: .color(accent.opacity(0.22))) }
+                if i == currentIdx { GraphLamp.wash(&ctx, at: s, radius: 16, color: accent, strength: 0.3) }
                 ctx.fill(Path(ellipseIn: CGRect(x: s.x - r, y: s.y - r, width: r * 2, height: r * 2)), with: .color(i == currentIdx ? accent : ink.opacity(0.7)))
             } }
         }
