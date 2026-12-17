@@ -124,6 +124,19 @@ public enum CriticMarkup {
         return hits[occurrence]
     }
 
+    /// 0-based line index of a UTF-16 offset (for scrolling the editor/reader to a span).
+    public static func lineIndex(of loc: Int, in text: String) -> Int {
+        let ns = text as NSString
+        let n = min(max(0, loc), ns.length)
+        var line = 0
+        var i = 0
+        while i < n {
+            if ns.character(at: i) == 0x0A { line += 1 }
+            i += 1
+        }
+        return line
+    }
+
     /// Wrap the selection as CriticMarkup. Empty selection inserts an empty pair with the caret inside.
     public static func wrap(_ text: String, _ sel: NSRange, kind: CriticKind) -> TextEdit {
         switch kind {

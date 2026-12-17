@@ -518,6 +518,13 @@ struct RootView: View {
                     .padding(.top, 56)
                 Spacer()
             }.frame(maxWidth: .infinity).transition(Motion.pop(0.98, anchor: .top))
+        case .criticReview:
+            dimmer
+            VStack {
+                CriticReviewView(ws: ws)
+                    .padding(.top, 56)
+                Spacer()
+            }.frame(maxWidth: .infinity).transition(Motion.pop(0.98, anchor: .top))
         case .graph:
             // Drawn on the focused pane (or the solo page), not over the window.
             EmptyView()
@@ -575,6 +582,9 @@ struct RootView: View {
             }
             if KeyChord.matches(e, command: "replacevault") {
                 ws.overlay == .findReplace ? ws.show(.none) : ws.openVaultReplace(); return nil
+            }
+            if KeyChord.matches(e, command: "critic-review") {
+                ws.toggleCriticReview(); return nil
             }
             // Close pane when split; otherwise let the event through so ⌘W (the default) can close the window.
             // Keyed to the main Onyx window, so the same chord in Settings still closes Settings.

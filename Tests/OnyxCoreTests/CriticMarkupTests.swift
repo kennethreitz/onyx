@@ -83,4 +83,11 @@ final class CriticMarkupTests: XCTestCase {
         XCTAssertEqual(spans.count, 1)
         XCTAssertEqual(spans[0].content, "line\ntwo")
     }
+
+    func testLineIndex() {
+        let t = "a\nb\n{++c++}"
+        let span = CriticMarkup.find(t)[0]
+        XCTAssertEqual(CriticMarkup.lineIndex(of: span.range.location, in: t), 2)
+        XCTAssertEqual(CriticMarkup.lineIndex(of: 0, in: t), 0)
+    }
 }

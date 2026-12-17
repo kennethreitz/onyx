@@ -101,6 +101,7 @@ Replace in Vault opens a preview of every match, grouped by note, with per-match
 | Tags | <kbd>⇧⌘T</kbd> |
 | Source Control | <kbd>⇧⌘Y</kbd> |
 | Version History | — |
+| Review CriticMarkup | <kbd>⇧⌘C</kbd> |
 | Show Outline | <kbd>⌥⌘I</kbd> |
 | Outline | <kbd>⌥⌘1</kbd> |
 | Links | <kbd>⌥⌘2</kbd> |

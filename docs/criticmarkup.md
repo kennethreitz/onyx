@@ -20,6 +20,10 @@ Additions wash green, deletions strike through in muted ink, substitutions show 
 
 Print and hover-card previews show the markup without the buttons.
 
+## Review CriticMarkup
+
+**Review CriticMarkup** (<kbd>⇧⌘C</kbd>, also View and the command palette) opens a list of every proposal in the open note. Each row has Accept and Reject; ↑↓ selects, ↩ or A accepts, R rejects, Esc closes. Selecting a row scrolls the note to that span. When nothing is left, the list says so.
+
 ## In the editor
 
 The Format menu and the command palette offer Suggest Addition, Suggest Deletion, Suggest Substitution, Mark for Review, and Add Review Comment. They wrap the selection (or insert an empty pair). Markers stay faint; the content takes the wash.

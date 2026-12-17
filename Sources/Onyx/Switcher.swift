@@ -276,6 +276,7 @@ enum PaletteCommands {
             item("tags") { ws.toggleSidebar(.tags) },
             item("git") { ws.toggleSidebar(.git) },
             item("notehistory", title: "Version history of this note") { ws.showNoteHistory() },
+            item("critic-review", title: "Review CriticMarkup") { DispatchQueue.main.async { ws.toggleCriticReview() } },
             item("synclog") { DispatchQueue.main.async { ws.show(.syncLog) } },
             item("inspector", title: "Show the outline sidebar") { ws.toggleInspector() },
             item("outline") { ws.toggleInspector() },
