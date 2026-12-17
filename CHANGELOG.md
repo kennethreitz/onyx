@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - CriticMarkup Accept / Reject no longer sits above a gap that drops the hover before you can click; the chip is flush to the span with a short hit-area bridge underneath.
+- Obsidian’s colored highlights (`==🟡…==`, `==🔵…==`, and the other four) take that color in the reader and editor, and the emoji is no longer left visible in the typeset page.
 
 ## [0.1.24] - 2026-12-16
 

@@ -94,6 +94,16 @@
     },
     renderer(t) { return t.embed ? embedHTML(t.inner) : linkHTML(t.inner); }
   };
+  // Obsidian 1.14+: `==🟡text==` — emoji picks the color and disappears in reading view.
+  const highlightEmoji = {
+    '🔴': 'red', '🟠': 'orange', '🟡': 'yellow',
+    '🟢': 'green', '🔵': 'blue', '🟣': 'purple',
+  };
+  function peelHighlightEmoji(inner) {
+    const m = /^(🔴|🟠|🟡|🟢|🔵|🟣)\uFE0F?/.exec(inner);
+    if (!m) return { color: null, text: inner };
+    return { color: highlightEmoji[m[1]], text: inner.slice(m[0].length) };
+  }
   const highlight = {
     name: 'highlight', level: 'inline',
     start(src) { const i = src.indexOf('=='); return i < 0 ? undefined : i; },
@@ -101,9 +111,14 @@
       // CriticMarkup `{==…==}` is handled by the critic extension; bare `==` is Obsidian's.
       if (src.startsWith('{==')) return;
       const m = /^==(?=\S)([\s\S]*?\S)==/.exec(src);
-      if (m) return { type: 'highlight', raw: m[0], tokens: this.lexer.inlineTokens(m[1]) };
+      if (!m) return;
+      const peeled = peelHighlightEmoji(m[1]);
+      return { type: 'highlight', raw: m[0], color: peeled.color, tokens: this.lexer.inlineTokens(peeled.text) };
     },
-    renderer(t) { return `<mark>${this.parser.parseInline(t.tokens)}</mark>`; }
+    renderer(t) {
+      const cls = t.color ? ` class="hltr-${t.color}"` : '';
+      return `<mark${cls}>${this.parser.parseInline(t.tokens)}</mark>`;
+    }
   };
 
   // CriticMarkup: proposed edits in the note. Accept / Reject rewrite the source.

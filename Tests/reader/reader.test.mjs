@@ -225,6 +225,16 @@ test('==highlight== becomes a mark, including across a line break', () => {
   assert.match(multi, /<mark>this highlight<br>\s*continues across a line<\/mark>/);
 });
 
+test('Obsidian color-emoji highlights hide the emoji and set hltr-*', () => {
+  const out = html('a ==🟡warm== and ==🔵cool== and ==🔴!!== z');
+  assert.match(out, /<mark class="hltr-yellow">warm<\/mark>/);
+  assert.match(out, /<mark class="hltr-blue">cool<\/mark>/);
+  assert.match(out, /<mark class="hltr-red">!!<\/mark>/);
+  assert.doesNotMatch(out, /🟡|🔵|🔴/);
+  // Unknown emoji stays visible; default mark.
+  assert.match(html('==🟤brown=='), /<mark>🟤brown<\/mark>/);
+});
+
 test('mark CSS clones decoration on each line so a wrap does not paint a full-width band', () => {
   const css = fs.readFileSync(path.join(web, 'reader.css'), 'utf8');
   const rule = css.match(/mark,\s*\.highlight\s*\{[^}]*\}/);

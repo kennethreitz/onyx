@@ -193,8 +193,21 @@ struct MarkdownHighlighter {
             // CriticMarkup `{==…==}` is styled below; bare `==` is Obsidian's highlighter.
             let at = m.range.location
             if at > 0, (s as NSString).character(at: at - 1) == 0x7B { return }
-            ts.addAttributes([.backgroundColor: Theme.highlight], range: m.range(at: 2))
             ts.addAttributes(faint, range: m.range(at: 1)); ts.addAttributes(faint, range: m.range(at: 3))
+            let inner = m.range(at: 2)
+            let body = (s as NSString).substring(with: inner)
+            if let peeled = HighlightColor.peel(body) {
+                let emoji = NSRange(location: inner.location, length: peeled.emojiLength)
+                let rest = NSRange(location: inner.location + peeled.emojiLength, length: inner.length - peeled.emojiLength)
+                if let e = clip(emoji) { ts.addAttributes(faint, range: e) }
+                let wash = rest.length > 0 ? rest : inner
+                if let w = clip(wash) {
+                    let hex = HighlightColor.table.first { $0.color == peeled.color }?.hex ?? 0xFFF3A3
+                    ts.addAttributes([.backgroundColor: NSColor(hex: hex, alpha: 0.55)], range: w)
+                }
+            } else {
+                ts.addAttributes([.backgroundColor: Theme.highlight], range: inner)
+            }
         }
         // CriticMarkup: proposed edits. Markers faint; content washed (add / del / sub / mark / note).
         for span in CriticMarkup.find(s) {
