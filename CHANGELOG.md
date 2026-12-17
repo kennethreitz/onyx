@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The focus graph, the atlas, and link hover cards are lit like a page under a lamp. The page falls off toward the edges, the current note and its links carry a color wash that dies into the paper, filled dots catch a small highlight, and atlas regions read as watercolor. The canvas still stays still unless a transition is already running ([docs](docs/graph.md)).
+
 ## [0.1.24] - 2026-12-16
 
 ### Fixed
