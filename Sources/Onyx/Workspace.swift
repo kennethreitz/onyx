@@ -1524,11 +1524,14 @@ final class Workspace {
     }
 
     /// Write `new` to a vault note. If that note is open in the editor, the change goes
-    /// through the text view so ⌘Z can undo it; unfocused split panes stay in sync.
+    /// through the text view so ⌘Z can undo it; from the reader (or any time the editor
+    /// is not live), the window undo manager gets the step so ⌘Z still works.
     @discardableResult
     func applyNoteText(_ new: String, to path: String, action: String) -> Bool {
         if path == currentPath {
-            if let tv = liveEditor, tv.string == text, tv.isEditable {
+            let old = text
+            guard new != old else { return false }
+            if let tv = liveEditor, tv.string == old, tv.isEditable {
                 let r = NSRange(location: 0, length: (tv.string as NSString).length)
                 if tv.shouldChangeText(in: r, replacementString: new) {
                     tv.breakUndoCoalescing()
@@ -1536,16 +1539,50 @@ final class Workspace {
                     tv.didChangeText()
                     tv.undoManager?.setActionName(action)
                     tv.breakUndoCoalescing()
+                    text = new
+                    flushSave()
+                    for i in panes.indices where panes[i].path == path { panes[i].text = new }
+                    return true
                 }
             }
             text = new
             flushSave()
+            for i in panes.indices where panes[i].path == path { panes[i].text = new }
+            registerNoteTextUndo(from: old, to: new, path: path, action: action)
             return true
         }
+        let old = noteText(for: path)
         for i in panes.indices where panes[i].path == path { panes[i].text = new }
         guard write(new, to: path, create: false) else { return false }
         snapshot?.update(path: path, content: new)
         renderToken += 1
+        if let old, old != new {
+            registerNoteTextUndo(from: old, to: new, path: path, action: action)
+        }
+        return true
+    }
+
+    /// Undo stack for note rewrites made outside the live editor (reader Accept/Reject, Link mention, …).
+    @ObservationIgnored let noteEditUndo = UndoManager()
+
+    private func registerNoteTextUndo(from old: String, to _: String, path: String, action: String) {
+        noteEditUndo.registerUndo(withTarget: self) { target in
+            _ = target.applyNoteText(old, to: path, action: action)
+        }
+        noteEditUndo.setActionName(action)
+    }
+
+    /// ⌘Z / ⇧⌘Z while reading (or reviewing CriticMarkup): the editor is not live, so its undo stack is gone.
+    @discardableResult
+    func undoNoteEdit(redo: Bool = false) -> Bool {
+        let um = noteEditUndo
+        if redo {
+            guard um.canRedo else { return false }
+            um.redo()
+            return true
+        }
+        guard um.canUndo else { return false }
+        um.undo()
         return true
     }
 

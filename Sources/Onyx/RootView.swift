@@ -586,6 +586,20 @@ struct RootView: View {
             if KeyChord.matches(e, command: "critic-review") {
                 ws.toggleCriticReview(); return nil
             }
+            // Accept/Reject (and Link mention) register on noteEditUndo while the editor is not live.
+            // ⌘Z would otherwise hit an empty WKWebView stack in reading view; after ⌘↩ into the
+            // editor, the text view’s stack is also empty, so fall through to noteEditUndo.
+            if e.window != nil, e.window === MainWindow.current,
+               let key = e.charactersIgnoringModifiers?.lowercased(), key == "z",
+               mods == [.command] || mods == [.command, .shift] {
+                let redo = mods.contains(.shift)
+                if let tv = e.window?.firstResponder as? OnyxTextView {
+                    let um = tv.undoManager
+                    let tvHandles = redo ? (um?.canRedo == true) : (um?.canUndo == true)
+                    if tvHandles { return e }
+                }
+                if ws.undoNoteEdit(redo: redo) { return nil }
+            }
             // Close pane when split; otherwise let the event through so ⌘W (the default) can close the window.
             // Keyed to the main Onyx window, so the same chord in Settings still closes Settings.
             // Overlays (command palette, quick switcher, the graph shown inside a pane) don't change this:
