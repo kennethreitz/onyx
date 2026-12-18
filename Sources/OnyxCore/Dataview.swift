@@ -921,7 +921,7 @@ public enum Dataview {
 
     /// Replace `` `= expr` `` (and `` `$= js` ``) inline code with placeholders. Code fences are left alone.
     /// `html[i]` is the rendered value (or a small error) for `data-i="i"`.
-    public static func rewriteInlineQueries(_ body: String, in snap: VaultSnapshot, from path: String, now: Date = Date()) -> (text: String, html: [String]) {
+    public static func rewriteInlineQueries(_ body: String, in snap: VaultSnapshot, from path: String, now: Date = Date(), index: DataviewJS.Index? = nil) -> (text: String, html: [String]) {
         let re = try! NSRegularExpression(pattern: #"`(\$?=\s*[^`]+)`"#)
         let ns = body as NSString
         let code = NoteParser.codeRanges(body)
@@ -933,7 +933,7 @@ public enum Dataview {
             if inFence(m.range) { continue }
             out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
             let raw = ns.substring(with: m.range(at: 1))
-            html.append(inlineHTML(raw, snap: snap, path: path, now: now))
+            html.append(inlineHTML(raw, snap: snap, path: path, now: now, index: index))
             out += "<span class=\"onyx-dv-inline\" data-i=\"\(html.count - 1)\"></span>"
             last = NSMaxRange(m.range)
         }
@@ -941,11 +941,11 @@ public enum Dataview {
         return (out, html)
     }
 
-    static func inlineHTML(_ raw: String, snap: VaultSnapshot, path: String, now: Date) -> String {
+    static func inlineHTML(_ raw: String, snap: VaultSnapshot, path: String, now: Date, index: DataviewJS.Index?) -> String {
         let s = raw.trimmingCharacters(in: .whitespaces)
         if s.hasPrefix("$=") {
             let js = String(s.dropFirst(2)).trimmingCharacters(in: .whitespaces)
-            return DataviewJS.evalInline(js, in: snap, from: path, now: now)
+            return DataviewJS.evalInline(js, in: snap, from: path, now: now, index: index)
         }
         let expr = String(s.drop(while: { $0 == "=" || $0.isWhitespace }))
         do {
@@ -1040,8 +1040,12 @@ public enum Dataview {
     }
 
     public static func pagePaths(_ source: String?, in snap: VaultSnapshot, from current: String?) throws -> [String] {
+        try pagePaths(source, in: snap, from: current, ordered: snap.sortedNotePaths)
+    }
+
+    static func pagePaths(_ source: String?, in snap: VaultSnapshot, from current: String?, ordered: [String]) throws -> [String] {
         let src = try parseSource(source ?? "")
-        return snap.sortedNotePaths.filter { path in
+        return ordered.filter { path in
             guard let n = snap.notes[path] else { return false }
             return matchesFrom(src, n, snap: snap, current: current)
         }
@@ -1562,10 +1566,10 @@ public enum Dataview {
         let symbols = cal.veryShortWeekdaySymbols
         let first = cal.firstWeekday
         let weekdays = (0..<7).map { symbols[($0 + first - 1) % 7] }
+        let fmt = DateFormatter(); fmt.calendar = cal; fmt.locale = .current; fmt.setLocalizedDateFormatFromTemplate("MMMM yyyy")
         let months = r.calendar.map { mon -> String in
             var comps = DateComponents(); comps.year = mon.year; comps.month = mon.month; comps.day = 1
             let start = cal.date(from: comps) ?? Date()
-            let fmt = DateFormatter(); fmt.calendar = cal; fmt.locale = .current; fmt.setLocalizedDateFormatFromTemplate("MMMM yyyy")
             let caption = fmt.string(from: start)
             let weekdayRow = weekdays.map { "<span>\(esc($0))</span>" }.joined()
             let pad = ((cal.component(.weekday, from: start) - first) + 7) % 7

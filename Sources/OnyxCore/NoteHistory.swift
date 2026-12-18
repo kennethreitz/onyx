@@ -59,14 +59,27 @@ public enum NoteHistory {
         }
     }
 
-    public static func parseDate(_ s: String) -> Date? {
+    // ISO8601DateFormatter is expensive to create. Git logs parse one date per commit.
+    private static let dateLock = NSLock()
+    private static let isoColon: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withColonSeparatorInTimeZone]
-        if let d = f.date(from: s) { return d }
+        return f
+    }()
+    private static let isoFractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds, .withColonSeparatorInTimeZone]
-        if let d = f.date(from: s) { return d }
+        return f
+    }()
+    private static let isoInternet: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
-        return f.date(from: s)
+        return f
+    }()
+
+    public static func parseDate(_ s: String) -> Date? {
+        dateLock.lock(); defer { dateLock.unlock() }
+        return isoColon.date(from: s) ?? isoFractional.date(from: s) ?? isoInternet.date(from: s)
     }
 }
 
