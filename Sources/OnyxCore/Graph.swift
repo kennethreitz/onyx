@@ -15,10 +15,26 @@ public struct GraphData: Sendable {
     public var iterationsRun = 0
 
     public static func build(_ snap: VaultSnapshot, focus: String? = nil, depth: Int = 1, includeOrphans: Bool = true) -> GraphData {
+        let allNotes = Array(snap.notes.values)
+        var resolved = [[String]](repeating: [], count: allNotes.count)
+        resolved.withUnsafeMutableBufferPointer { buf in
+            let base = buf.baseAddress!
+            DispatchQueue.concurrentPerform(iterations: allNotes.count) { i in
+                let n = allNotes[i]
+                let p = n.path
+                var targets: [String] = []
+                for l in n.summary.links {
+                    guard let t = snap.resolve(l.target, from: p), t != p, snap.notes[t] != nil else { continue }
+                    targets.append(t)
+                }
+                base[i] = targets
+            }
+        }
         var adj: [String: Set<String>] = [:]
-        for (p, n) in snap.notes {
-            for l in n.summary.links {
-                guard let t = snap.resolve(l.target, from: p), t != p, snap.notes[t] != nil else { continue }
+        adj.reserveCapacity(allNotes.count)
+        for i in allNotes.indices {
+            let p = allNotes[i].path
+            for t in resolved[i] {
                 adj[p, default: []].insert(t); adj[t, default: []].insert(p)
             }
         }

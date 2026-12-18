@@ -113,4 +113,42 @@ final class PerformanceTests: XCTestCase {
         XCTAssertEqual(NoteParser.parseHeadings(doc).map(\.line), [5])
         XCTAssertEqual(InlineFields.parse(doc).map(\.key), ["k"])
     }
+
+    func testFastWordCount() {
+        XCTAssertEqual(NoteParser.countWords(""), 0)
+        XCTAssertEqual(NoteParser.countWords("   \n\t  "), 0)
+        XCTAssertEqual(NoteParser.countWords("hello world"), 2)
+        XCTAssertEqual(NoteParser.countWords("don't stop, it’s 3.14 and 1,000 well-known items"), 9)
+        XCTAssertEqual(NoteParser.countWords("café naïve résumé"), 3)
+        XCTAssertEqual(NoteParser.countWords("日本語 test"), 4)
+        let withFM = "---\ntitle: ignored words here\n---\none two three"
+        XCTAssertEqual(NoteParser.summarize(withFM).wordCount, 3)
+    }
+
+    func testSearchSnippetsFastAndUnicodeFallback() {
+        let s = snapshot([
+            "Ascii.md": "intro line\nsecond line has Memory here\nthird line\nfourth memory line\nfifth memory line\nsixth memory line",
+            "Unicode.md": "İstanbul\nmemory on line two",
+        ])
+        let hits = s.search("memory")
+        XCTAssertEqual(hits.count, 2)
+        let ascii = hits.first { $0.path == "Ascii.md" }!
+        XCTAssertEqual(ascii.snippets.count, 3)
+        XCTAssertTrue(ascii.snippets[0].contains("Memory"))
+        let uni = hits.first { $0.path == "Unicode.md" }!
+        XCTAssertEqual(uni.snippets, ["memory on line two"])
+    }
+
+    func testUnlinkedMentionsDeterministicOrderAndLimit() {
+        let s = snapshot([
+            "Target.md": "# Target",
+            "A.md": "first mention of Target\nsecond Target here",
+            "B.md": "already [[Target]] and plain Target",
+            "C.md": "Target in C",
+        ])
+        let all = UnlinkedMentions.find(in: s, of: "Target.md", limit: 10)
+        XCTAssertEqual(all.map(\.source), ["A.md", "A.md", "B.md", "C.md"])
+        let capped = UnlinkedMentions.find(in: s, of: "Target.md", limit: 2)
+        XCTAssertEqual(capped.map(\.source), ["A.md", "A.md"])
+    }
 }

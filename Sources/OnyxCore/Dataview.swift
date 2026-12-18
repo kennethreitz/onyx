@@ -679,21 +679,23 @@ public enum Dataview {
         let q = try parse(source)
         var pages = snap.notes.values.filter { matchesFrom(q.from, $0, snap: snap, current: currentPath) }
         pages.sort { $0.path < $1.path }
-        let hasSort = q.pipeline.contains { if case .sort = $0 { return true }; return false }
         var rows: [Env]
         if q.kind == .task {
-            rows = pages.flatMap { page -> [Env] in
-                tasks(in: page).map { t in
-                    var env = Env(snap: snap, page: page, task: t, now: now, currentPath: currentPath)
-                    env.bindings = taskBindings(t)
-                    return env
+            var perPage = [[Env]](repeating: [], count: pages.count)
+            perPage.withUnsafeMutableBufferPointer { buf in
+                let base = buf.baseAddress!
+                DispatchQueue.concurrentPerform(iterations: pages.count) { i in
+                    let page = pages[i]
+                    let ts = tasks(in: page)
+                    guard !ts.isEmpty else { return }
+                    base[i] = ts.map { t in
+                        var env = Env(snap: snap, page: page, task: t, now: now, currentPath: currentPath)
+                        env.bindings = taskBindings(t)
+                        return env
+                    }
                 }
             }
-            if !hasSort { rows.sort { a, b in
-                let pa = a.task?.path ?? "", pb = b.task?.path ?? ""
-                if pa != pb { return pa < pb }
-                return (a.task?.line ?? 0) < (b.task?.line ?? 0)
-            } }
+            rows = perPage.flatMap { $0 }
         } else {
             rows = pages.map { Env(snap: snap, page: $0, now: now, currentPath: currentPath) }
         }
@@ -714,12 +716,25 @@ public enum Dataview {
             case .whereExpr(let e):
                 rows = rows.filter { eval(e, $0).truthy }
             case .sort(let keys):
-                rows.sort { a, b in
-                    for (e, asc) in keys {
-                        let c = eval(e, a).compare(eval(e, b))
+                if keys.count == 1 {
+                    let (e, asc) = keys[0]
+                    let keyed = rows.enumerated().map { (idx: $0.offset, key: eval(e, $0.element), path: $0.element.page?.path ?? "") }
+                    let ordered = keyed.sorted { a, b in
+                        let c = a.key.compare(b.key)
                         if c != 0 { return asc ? c < 0 : c > 0 }
+                        return a.path < b.path
                     }
-                    return (a.page?.path ?? "") < (b.page?.path ?? "")
+                    rows = ordered.map { rows[$0.idx] }
+                } else if !keys.isEmpty {
+                    let keyed = rows.enumerated().map { row in (idx: row.offset, vals: keys.map { eval($0.0, row.element) }, path: row.element.page?.path ?? "") }
+                    let ordered = keyed.sorted { a, b in
+                        for k in keys.indices {
+                            let c = a.vals[k].compare(b.vals[k])
+                            if c != 0 { return keys[k].1 ? c < 0 : c > 0 }
+                        }
+                        return a.path < b.path
+                    }
+                    rows = ordered.map { rows[$0.idx] }
                 }
             case .groupBy(let e, let name):
                 var order: [String] = []

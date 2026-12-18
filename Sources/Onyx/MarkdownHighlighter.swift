@@ -210,7 +210,7 @@ struct MarkdownHighlighter {
             }
         }
         // CriticMarkup: proposed edits. Markers faint; content washed (add / del / sub / mark / note).
-        for span in CriticMarkup.find(s) {
+        for span in CriticMarkup.find(s, frontmatter: fm, codeRanges: codeBlocks, comments: comments) {
             guard let r = clip(span.fullRange) else { continue }
             let mark = NSIntersectionRange(span.range, r)
             if mark.length > 0 {

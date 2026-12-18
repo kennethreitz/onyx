@@ -76,36 +76,57 @@ public struct VaultSnapshot: Sendable {
 
     // MARK: Resolution
 
+    @inline(__always)
+    private static func lastComponent(_ s: String) -> String {
+        guard let slash = s.lastIndex(of: "/") else { return s }
+        return String(s[s.index(after: slash)...])
+    }
+
+    @inline(__always)
+    private static func parentDir(_ s: String) -> Substring {
+        guard let slash = s.lastIndex(of: "/") else { return "" }
+        return s[..<slash]
+    }
+
     public func resolve(_ rawTarget: String, from source: String? = nil) -> String? {
-        var target = rawTarget.trimmingCharacters(in: .whitespaces)
+        var target: String
+        if let first = rawTarget.utf8.first, let last = rawTarget.utf8.last,
+           first > 0x20 && last > 0x20 && first < 0x7F && last < 0x7F {
+            target = rawTarget
+        } else {
+            target = rawTarget.trimmingCharacters(in: .whitespaces)
+        }
         if target.isEmpty { return source }
         if target.utf8.contains(UInt8(ascii: "%")) { target = target.removingPercentEncoding ?? target }
-        // relative wikilinks (`[[../Folder/Note]]`, Obsidian's "Relative path to file" format)
+        // relative wikilinks ([[../Folder/Note]], Obsidian's "Relative path to file" format)
         if target.hasPrefix("./") || target.hasPrefix("../"), let src = source {
-            let dir = (src as NSString).deletingLastPathComponent
-            if let n = MarkdownLinks.normalize(dir.isEmpty ? target : dir + "/" + target), !n.isEmpty { target = n }
+            let dir = Self.parentDir(src)
+            if let n = MarkdownLinks.normalize(dir.isEmpty ? target : String(dir) + "/" + target), !n.isEmpty { target = n }
         }
         var lower = target.lowercased()
         if lower.hasPrefix("/") { lower.removeFirst() }
-        let noExt = lower.hasSuffix(".md") ? String(lower.dropLast(3)) : lower
+        let hasMdExt = lower.hasSuffix(".md")
+        let noExt = hasMdExt ? String(lower.dropLast(3)) : lower
         if let p = pathIndex[noExt] { return p }
         // attachments by exact path
         if let p = attachmentNames[lower]?.first(where: { $0.lowercased() == lower }) { return p }
-        let last = (noExt as NSString).lastPathComponent
+        let hasSlash = noExt.utf8.contains(0x2F)
+        let last = hasSlash ? Self.lastComponent(noExt) : noExt
         var candidates = namesIndex[last] ?? []
         if candidates.isEmpty {
-            let lastFull = (lower as NSString).lastPathComponent
+            let lastFull = lower.utf8.contains(0x2F) ? Self.lastComponent(lower) : lower
             candidates = attachmentNames[lastFull] ?? []
         }
-        if noExt.contains("/") {
-            let suffixMatches = candidates.filter { $0.lowercased().hasSuffix(noExt + ".md") || $0.lowercased().hasSuffix(lower) }
+        if hasSlash {
+            let mdSuffix = noExt + ".md"
+            let suffixMatches = candidates.filter { let l = $0.lowercased(); return l.hasSuffix(mdSuffix) || l.hasSuffix(lower) }
             if !suffixMatches.isEmpty { candidates = suffixMatches }
         }
         guard !candidates.isEmpty else { return nil }
         if candidates.count == 1 { return candidates[0] }
         if let src = source {
-            let folder = (src as NSString).deletingLastPathComponent
-            if let same = candidates.first(where: { ($0 as NSString).deletingLastPathComponent == folder }) { return same }
+            let folder = Self.parentDir(src)
+            if let same = candidates.first(where: { Self.parentDir($0) == folder }) { return same }
         }
         return candidates.min { a, b in a.count == b.count ? a < b : a.count < b.count }
     }
@@ -125,15 +146,30 @@ public struct VaultSnapshot: Sendable {
             let pct = note.content.utf8.contains(UInt8(ascii: "%"))
             var lines: [String]? = nil
             if pct || needle.isEmpty || ByteSearch.count(needle, in: note.lowered, cap: 1) > 0 {
-                var i = 0
-                for raw in note.content.utf8.split(separator: 10, omittingEmptySubsequences: false) {
-                    defer { i += 1 }
-                    guard raw.contains(UInt8(ascii: "[")) else { continue }
-                    let line = String(Substring(raw))
-                    guard line.contains("[["), pct || needle.isEmpty || line.lowercased().contains(needle) else { continue }
-                    if NoteParser.parseWikiLinks(line).contains(where: { resolve($0.target, from: s) == path }) {
-                        out.append(Backlink(source: s, line: i, context: line.trimmingCharacters(in: .whitespaces)))   // every linking line
-                        found = true
+                note.content.utf8.withContiguousStorageIfAvailable { buf in
+                    let n = buf.count
+                    var lineNo = 0
+                    var lineStart = 0
+                    var idx = 0
+                    var hasOpen = false
+                    while idx <= n {
+                        if idx == n || buf[idx] == 10 {
+                            if hasOpen {
+                                let line = String(decoding: UnsafeBufferPointer(start: buf.baseAddress! + lineStart, count: idx - lineStart), as: UTF8.self)
+                                if pct || needle.isEmpty || line.lowercased().contains(needle) {
+                                    if NoteParser.parseWikiLinks(line).contains(where: { resolve($0.target, from: s) == path }) {
+                                        out.append(Backlink(source: s, line: lineNo, context: line.trimmingCharacters(in: .whitespaces)))
+                                        found = true
+                                    }
+                                }
+                                hasOpen = false
+                            }
+                            lineNo += 1
+                            lineStart = idx + 1
+                        } else if !hasOpen && buf[idx] == 0x5B && idx + 1 < n && buf[idx + 1] == 0x5B {
+                            hasOpen = true
+                        }
+                        idx += 1
                     }
                 }
             }
@@ -157,19 +193,31 @@ public struct VaultSnapshot: Sendable {
         for s in sources.sorted(by: { (notes[$0]?.name ?? $0).localizedStandardCompare(notes[$1]?.name ?? $1) == .orderedAscending }) {
             if canvases[s] != nil { out.append((s, [Backlink(source: s, line: 0, context: "Canvas")])); continue }
             guard let note = notes[s] else { continue }
-            let ns = note.content as NSString
-            var lineStarts: [Int] = [0]
-            for (i, ch) in note.content.utf16.enumerated() where ch == 10 { lineStarts.append(i + 1) }
-            func lineOf(_ loc: Int) -> Int { var lo = 0, hi = lineStarts.count - 1; while lo < hi { let m = (lo + hi + 1) / 2; if lineStarts[m] <= loc { lo = m } else { hi = m - 1 } }; return lo }
-            var seen = Set<Int>(), items: [Backlink] = []
-            for l in note.summary.links.sorted(by: { $0.range.location < $1.range.location }) where resolve(l.target, from: s) == path {
-                let i = lineOf(l.range.location)
-                guard !seen.contains(i), l.range.location >= note.summary.frontmatter.bodyOffset else { continue }
-                seen.insert(i)
-                let end = i + 1 < lineStarts.count ? lineStarts[i + 1] : ns.length
-                let text = ns.substring(with: NSRange(location: lineStarts[i], length: end - lineStarts[i])).trimmingCharacters(in: .whitespacesAndNewlines)
-                items.append(Backlink(source: s, line: i, context: text))
-                if items.count >= perSource { break }
+            let bodyOff = note.summary.frontmatter.bodyOffset
+            let matching = note.summary.links
+                .filter { $0.range.location >= bodyOff && resolve($0.target, from: s) == path }
+                .sorted { $0.range.location < $1.range.location }
+            var items: [Backlink] = []
+            if !matching.isEmpty {
+                let ns = note.content as NSString
+                var seen = Set<Int>()
+                var lineNo = 0
+                var scanPos = 0
+                var utf16Iter = note.content.utf16.makeIterator()
+                for l in matching {
+                    let loc = min(l.range.location, ns.length)
+                    while scanPos < loc {
+                        if let ch = utf16Iter.next() {
+                            if ch == 10 { lineNo += 1 }
+                        } else { break }
+                        scanPos += 1
+                    }
+                    guard seen.insert(lineNo).inserted else { continue }
+                    let lr = ns.lineRange(for: NSRange(location: loc, length: 0))
+                    let line = ns.substring(with: lr).trimmingCharacters(in: .whitespacesAndNewlines)
+                    items.append(Backlink(source: s, line: lineNo, context: line))
+                    if items.count >= perSource { break }
+                }
             }
             out.append((s, items))
         }
@@ -241,6 +289,7 @@ public struct VaultSnapshot: Sendable {
         // their own links, tags and relations need redoing. Anything else rebuilds everything.
         var structural = false
         var edits: [(NoteRecord, NoteRecord)] = []
+        var pendingMD: [(String, URL, Date, Date, Int)] = []
         for rel in paths {
             let url = root.appendingPathComponent(rel)
             var isDir: ObjCBool = false
@@ -277,10 +326,7 @@ public struct VaultSnapshot: Sendable {
             let attrs = try? fm.attributesOfItem(atPath: url.path)
             let mtime = attrs?[.modificationDate] as? Date ?? Date()
             if rel.lowercased().hasSuffix(".md") {
-                if let r = VaultSnapshot.makeRecord(rel: rel, url: url, mtime: mtime, ctime: attrs?[.creationDate] as? Date ?? mtime, size: attrs?[.size] as? Int ?? 0) {
-                    if let old = notes[rel] { edits.append((old, r)) } else { structural = true }
-                    notes[rel] = r
-                }
+                pendingMD.append((rel, url, mtime, attrs?[.creationDate] as? Date ?? mtime, attrs?[.size] as? Int ?? 0))
             } else {
                 if attachments[rel] == nil || rel.isCanvasPath { structural = true }
                 attachments[rel] = mtime
@@ -289,6 +335,27 @@ public struct VaultSnapshot: Sendable {
             }
             var parent = (rel as NSString).deletingLastPathComponent
             while !parent.isEmpty && !folders.contains(parent) { structural = true; folders.insert(parent); parent = (parent as NSString).deletingLastPathComponent }
+        }
+        if pendingMD.count == 1 {
+            let (rel, url, mtime, ctime, size) = pendingMD[0]
+            if let r = VaultSnapshot.makeRecord(rel: rel, url: url, mtime: mtime, ctime: ctime, size: size) {
+                if let old = notes[rel] { edits.append((old, r)) } else { structural = true }
+                notes[rel] = r
+            }
+        } else if pendingMD.count > 1 {
+            var parsed = [NoteRecord?](repeating: nil, count: pendingMD.count)
+            parsed.withUnsafeMutableBufferPointer { buf in
+                let base = buf.baseAddress!
+                DispatchQueue.concurrentPerform(iterations: pendingMD.count) { i in
+                    let (rel, url, mtime, ctime, size) = pendingMD[i]
+                    base[i] = VaultSnapshot.makeRecord(rel: rel, url: url, mtime: mtime, ctime: ctime, size: size)
+                }
+            }
+            for r in parsed {
+                guard let r else { continue }
+                if let old = notes[r.path] { edits.append((old, r)) } else { structural = true }
+                notes[r.path] = r
+            }
         }
         if structural { rebuildDerived(); return }
         for (old, new) in edits { reindex(old: old, new: new) }
@@ -493,8 +560,10 @@ public struct VaultSnapshot: Sendable {
             let base = buf.baseAddress!
             DispatchQueue.concurrentPerform(iterations: all.count) { i in
                 let n = all[i]
-                let lp = n.path.lowercased()
-                if !pathFilters.allSatisfy({ lp.contains($0) }) { return }
+                if !pathFilters.isEmpty {
+                    let lp = n.path.lowercased()
+                    if !pathFilters.allSatisfy({ lp.contains($0) }) { return }
+                }
                 let lname = n.name.lowercased()
                 if !fileFilters.allSatisfy({ lname.contains($0) }) { return }
                 if !tagFilters.allSatisfy({ tf in n.summary.tags.contains { $0.lowercased() == tf || $0.lowercased().hasPrefix(tf + "/") } }) { return }
@@ -514,9 +583,35 @@ public struct VaultSnapshot: Sendable {
         return ranked.prefix(limit).map { score, n in
             var snippets: [String] = []
             if let first = terms.first {
-                for line in n.content.split(separator: "\n", omittingEmptySubsequences: true) where line.lowercased().contains(first) {
-                    snippets.append(snippet(String(line), around: first))
-                    if snippets.count >= 3 { break }
+                if n.lowered.utf8.count == n.content.utf8.count {
+                    var lowered = n.lowered, orig = n.content, needle = first
+                    lowered.withUTF8 { lb in
+                        orig.withUTF8 { ob in
+                            needle.withUTF8 { nb in
+                                guard nb.count > 0, lb.count >= nb.count,
+                                      let lbase = lb.baseAddress, let obase = ob.baseAddress, let nbase = nb.baseAddress else { return }
+                                var off = 0
+                                while snippets.count < 3 && off + nb.count <= lb.count,
+                                      let m = memmem(lbase + off, lb.count - off, nbase, nb.count) {
+                                    let pos = lbase.distance(to: m.assumingMemoryBound(to: UInt8.self))
+                                    var lineStart = pos
+                                    while lineStart > 0 && lb[lineStart - 1] != 10 { lineStart -= 1 }
+                                    var lineEnd = pos + nb.count
+                                    while lineEnd < lb.count && lb[lineEnd] != 10 { lineEnd += 1 }
+                                    if lineEnd > lineStart {
+                                        let line = String(decoding: UnsafeBufferPointer(start: obase + lineStart, count: lineEnd - lineStart), as: UTF8.self)
+                                        snippets.append(snippet(line, around: first))
+                                    }
+                                    off = lineEnd + 1
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    for line in n.content.split(separator: "\n", omittingEmptySubsequences: true) where line.lowercased().contains(first) {
+                        snippets.append(snippet(String(line), around: first))
+                        if snippets.count >= 3 { break }
+                    }
                 }
             }
             return SearchHit(path: n.path, name: n.name, score: score, snippets: snippets)

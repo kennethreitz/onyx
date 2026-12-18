@@ -90,4 +90,13 @@ final class CriticMarkupTests: XCTestCase {
         XCTAssertEqual(CriticMarkup.lineIndex(of: span.range.location, in: t), 2)
         XCTAssertEqual(CriticMarkup.lineIndex(of: 0, in: t), 0)
     }
+
+    func testFastPathAndPrecomputedOverloadMatch() {
+        XCTAssertTrue(CriticMarkup.find("plain note with {braces} and {+almost+} but no critic").isEmpty)
+        let doc = "---\ntitle: {++ignored++}\n---\n%% {--commented--} %%\nlive {++kept++} and `{~~code~>nope~~}` and {==mark==}{>>note<<}\n"
+        let fm = Frontmatter.parse(doc)
+        let code = NoteParser.codeRanges(doc)
+        let comments = CriticMarkup.commentRe.matches(in: doc, range: NSRange(location: 0, length: (doc as NSString).length)).map(\.range)
+        XCTAssertEqual(CriticMarkup.find(doc), CriticMarkup.find(doc, frontmatter: fm, codeRanges: code, comments: comments))
+    }
 }

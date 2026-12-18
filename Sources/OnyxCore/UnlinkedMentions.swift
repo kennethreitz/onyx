@@ -48,28 +48,40 @@ public enum UnlinkedMentions {
     }
 
     public static func find(in text: String, source: String, needles: [String]) -> [UnlinkedMention] {
+        find(in: text, source: source, needles: needles, loweredNeedles: needles.map { $0.lowercased() }, preLowered: nil, bodyOffset: nil)
+    }
+
+    private static func find(in text: String, source: String, needles: [String], loweredNeedles: [String], preLowered: String?, bodyOffset: Int?) -> [UnlinkedMention] {
         guard !needles.isEmpty, !text.isEmpty else { return [] }
         let ns = text as NSString
-        let skip = skipRanges(in: text)
+        let loweredStr: String
+        if let pre = preLowered, pre.utf16.count == ns.length {
+            loweredStr = pre
+        } else {
+            loweredStr = text.lowercased()
+        }
+        let lowered = loweredStr as NSString
+        var skip: [NSRange]? = nil
         var hits: [UnlinkedMention] = []
         var taken = IndexSet()
-        let lowered = text.lowercased() as NSString
-        for needle in needles {
-            let n = needle as NSString
-            let nLower = needle.lowercased() as NSString
+        for idx in needles.indices {
+            let nLower = loweredNeedles[idx]
+            guard ByteSearch.count(nLower, in: loweredStr, cap: 1) > 0 else { continue }
+            let needle = needles[idx]
             var from = 0
             while from < lowered.length {
-                let r = lowered.range(of: nLower as String, options: [.literal], range: NSRange(location: from, length: lowered.length - from))
+                let r = lowered.range(of: nLower, options: [.literal], range: NSRange(location: from, length: lowered.length - from))
                 if r.location == NSNotFound { break }
                 from = NSMaxRange(r) > r.location ? NSMaxRange(r) : r.location + 1
                 guard wordBoundary(in: ns, range: r) else { continue }
-                guard !skip.contains(where: { NSIntersectionRange($0, r).length > 0 }) else { continue }
+                if skip == nil { skip = skipRanges(in: text, bodyOffset: bodyOffset) }
+                guard !skip!.contains(where: { NSIntersectionRange($0, r).length > 0 }) else { continue }
                 let covered = IndexSet(integersIn: r.location..<NSMaxRange(r))
                 guard taken.intersection(covered).isEmpty else { continue }
                 taken.formUnion(covered)
                 let matched = ns.substring(with: r)
                 let (line, context) = lineContext(ns, at: r.location)
-                hits.append(UnlinkedMention(source: source, line: line, context: context, range: r, matched: matched, needle: n as String))
+                hits.append(UnlinkedMention(source: source, line: line, context: context, range: r, matched: matched, needle: needle))
             }
         }
         return hits.sorted { $0.range.location < $1.range.location }
@@ -79,14 +91,35 @@ public enum UnlinkedMentions {
         guard let note = snap.notes[path] else { return [] }
         let keys = needles(for: note)
         guard !keys.isEmpty else { return [] }
-        var out: [UnlinkedMention] = []
-        for p in snap.sortedNotePaths where p != path {
+        let loweredKeys = keys.map { $0.lowercased() }
+        let sorted = snap.sortedNotePaths
+        var candidates: [(String, NoteRecord)] = []
+        for p in sorted where p != path {
             guard let other = snap.notes[p] else { continue }
-            // Cheap prefilter: any needle in the lowered body.
-            let hit = keys.contains { ByteSearch.count($0.lowercased(), in: other.lowered, cap: 1) > 0 }
-            guard hit else { continue }
-            out.append(contentsOf: find(in: other.content, source: p, needles: keys))
-            if out.count >= limit { break }
+            if loweredKeys.contains(where: { ByteSearch.count($0, in: other.lowered, cap: 1) > 0 }) {
+                candidates.append((p, other))
+            }
+        }
+        guard !candidates.isEmpty else { return [] }
+        var out: [UnlinkedMention] = []
+        let batchSize = 32
+        var offset = 0
+        while offset < candidates.count && out.count < limit {
+            let end = min(offset + batchSize, candidates.count)
+            let sliceCount = end - offset
+            var batch = [[UnlinkedMention]](repeating: [], count: sliceCount)
+            batch.withUnsafeMutableBufferPointer { buf in
+                let base = buf.baseAddress!
+                DispatchQueue.concurrentPerform(iterations: sliceCount) { j in
+                    let (p, other) = candidates[offset + j]
+                    base[j] = find(in: other.content, source: p, needles: keys, loweredNeedles: loweredKeys, preLowered: other.lowered, bodyOffset: other.summary.frontmatter.bodyOffset)
+                }
+            }
+            for chunk in batch {
+                out.append(contentsOf: chunk)
+                if out.count >= limit { break }
+            }
+            offset = end
         }
         if out.count > limit { out = Array(out.prefix(limit)) }
         return out
@@ -123,17 +156,25 @@ public enum UnlinkedMentions {
 
     // MARK: - Internals
 
-    static func skipRanges(in text: String) -> [NSRange] {
+    static func skipRanges(in text: String, bodyOffset preBodyOffset: Int? = nil) -> [NSRange] {
         let ns = text as NSString
         let all = NSRange(location: 0, length: ns.length)
         var skip = NoteParser.codeRanges(text)
-        skip += MarkdownLinks.codeSpan.matches(in: text, range: all).map(\.range)
-        skip += MarkdownLinks.comment.matches(in: text, range: all).map(\.range)
-        skip += MarkdownLinks.link.matches(in: text, range: all).map(\.range)
-        skip += NoteParser.parseWikiLinks(text).map(\.range)
-        let fm = Frontmatter.parse(text)
-        if fm.bodyOffset > 0 {
-            skip.append(NSRange(location: 0, length: min(fm.bodyOffset, ns.length)))
+        if text.utf8.contains(0x60) {
+            skip += MarkdownLinks.codeSpan.matches(in: text, range: all).map(\.range)
+        }
+        if NoteParser.containsASCIIPair(text, 0x25, 0x25) || NoteParser.containsASCIIPair(text, 0x3C, 0x21) {
+            skip += MarkdownLinks.comment.matches(in: text, range: all).map(\.range)
+        }
+        if NoteParser.containsASCIIPair(text, 0x5D, 0x28) {
+            skip += MarkdownLinks.link.matches(in: text, range: all).map(\.range)
+        }
+        if NoteParser.containsASCIIPair(text, 0x5B, 0x5B) {
+            skip += NoteParser.parseWikiLinks(text).map(\.range)
+        }
+        let bodyOffset = preBodyOffset ?? Frontmatter.parse(text).bodyOffset
+        if bodyOffset > 0 {
+            skip.append(NSRange(location: 0, length: min(bodyOffset, ns.length)))
         }
         return skip
     }
@@ -162,8 +203,14 @@ public enum UnlinkedMentions {
         let lineEnd = nl.location == NSNotFound ? ns.length : nl.location
         let line = ns.substring(with: NSRange(location: lineStart, length: lineEnd - lineStart))
             .trimmingCharacters(in: .whitespaces)
-        let prefix = ns.substring(with: NSRange(location: 0, length: lineStart))
-        let number = prefix.reduce(0) { $1 == "\n" ? $0 + 1 : $0 }
+        var number = 0
+        var pos = 0
+        while pos < lineStart {
+            let found = ns.range(of: "\n", options: [.literal], range: NSRange(location: pos, length: lineStart - pos))
+            if found.location == NSNotFound { break }
+            number += 1
+            pos = NSMaxRange(found)
+        }
         return (number, line)
     }
 }

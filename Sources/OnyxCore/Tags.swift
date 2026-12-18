@@ -459,15 +459,27 @@ public enum TagRename {
     /// The rename across `texts` (path -> contents), without writing anything.
     public static func plan(texts: [String: String], from old: String, to new: String, existing: TagTree? = nil) -> Plan {
         let target = TagName.normalize(new) ?? new
+        let sortedPaths = texts.keys.sorted()
+        let leaf = TagName.leaf(old)
+        var perFile = [(FileChange, [(String, String)])?](repeating: nil, count: sortedPaths.count)
+        perFile.withUnsafeMutableBufferPointer { buf in
+            let base = buf.baseAddress!
+            DispatchQueue.concurrentPerform(iterations: sortedPaths.count) { i in
+                let path = sortedPaths[i]
+                let t = texts[path]!
+                guard t.range(of: leaf, options: .caseInsensitive) != nil else { return }
+                let r = rewrite(t, from: old, to: target)
+                guard r.count > 0 else { return }
+                base[i] = (FileChange(path: path, before: t, after: r.text, count: r.count, lines: r.lines), r.renames)
+            }
+        }
         var changes: [FileChange] = []
         var renames: [(String, String)] = []
-        for path in texts.keys.sorted() {
-            let t = texts[path]!
-            guard t.range(of: TagName.leaf(old), options: .caseInsensitive) != nil else { continue }
-            let r = rewrite(t, from: old, to: target)
-            guard r.count > 0 else { continue }
-            changes.append(FileChange(path: path, before: t, after: r.text, count: r.count, lines: r.lines))
-            for x in r.renames where !renames.contains(where: { $0.0.lowercased() == x.0.lowercased() }) { renames.append(x) }
+        var seenRename = Set<String>()
+        for item in perFile {
+            guard let (change, rs) = item else { continue }
+            changes.append(change)
+            for x in rs where seenRename.insert(x.0.lowercased()).inserted { renames.append(x) }
         }
         renames.sort { $0.0.lowercased() < $1.0.lowercased() }
         let merges = existing.map { t in t.contains(target) && TagName.key(target) != TagName.key(old) } ?? false
