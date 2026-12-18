@@ -762,8 +762,9 @@
   }
 
   /** Bleed, scale-to-fit while labels stay ≥ ~13px, or scroll (starting
-      at the left edge). Records natural dimensions once so a resize can recompute
-      without compounding. */
+      at the left edge). A figure taller than the reading pane is scaled down
+      to that pane (labels ≥ ~11px). Records natural dimensions once so a
+      resize can recompute without compounding. */
   function mermaidLabelFontPx(svg) {
     const t = svg.querySelector && svg.querySelector('text');
     if (t) {
@@ -818,32 +819,47 @@
         if (h) svg.dataset.naturalHeight = String(h);
       }
       const measure = node.clientWidth;
-      if (!natural || !measure || natural <= measure + 1) {
+      if (!natural || !measure) {
         if (cue) cue(node);
         return;
       }
-      node.classList.add('mermaid-wide');
-      const bleedW = (T && T.applyBleed) ? T.applyBleed(node, measure) : (node.clientWidth || measure);
-      const nh = parseFloat(svg.dataset.naturalHeight || '');
-      const plan = fitFn ? fitFn(natural, bleedW, mermaidLabelFontPx(svg))
+      const nh = parseFloat(svg.dataset.naturalHeight || '') || 0;
+      const maxH = window.innerHeight || 0;
+      let bleedW = measure;
+      if (natural > measure + 1) {
+        node.classList.add('mermaid-wide');
+        bleedW = (T && T.applyBleed) ? T.applyBleed(node, measure) : (node.clientWidth || measure);
+      }
+      const plan = fitFn ? fitFn(natural, bleedW, mermaidLabelFontPx(svg), nh, maxH)
         : { mode: natural <= bleedW + 1 ? 'natural' : 'scroll', scale: 1, layoutWidth: natural, scrollable: natural > bleedW + 1 };
-      svg.style.maxWidth = 'none';
+      // Fits the column at full size. Wider than the column but inside the
+      // bleed: keep the extra room and the natural size.
       if (plan.mode === 'natural') {
-        svg.style.width = natural + 'px';
-        if (nh) svg.style.height = nh + 'px';
+        if (natural > measure + 1) {
+          svg.style.maxWidth = 'none';
+          svg.style.width = natural + 'px';
+          if (nh) svg.style.height = nh + 'px';
+        } else if (T && T.clearBleed) {
+          node.classList.remove('mermaid-wide');
+          T.clearBleed(node);
+        }
         if (cue) cue(node);
         return;
       }
-      if (plan.mode === 'fit') {
-        svg.style.width = plan.layoutWidth + 'px';
-        svg.style.height = nh ? (nh * plan.scale) + 'px' : 'auto';
+      // A height shrink that lands back inside the column does not bleed.
+      if (!plan.scrollable && plan.layoutWidth <= measure + 1) {
+        node.classList.remove('mermaid-wide');
+        if (T && T.clearBleed) T.clearBleed(node);
+      }
+      svg.style.maxWidth = 'none';
+      svg.style.width = plan.layoutWidth + 'px';
+      if (nh) svg.style.height = (nh * plan.scale) + 'px';
+      if (!plan.scrollable) {
         if (cue) cue(node);
         return;
       }
       // Scroll the remainder. Explicit layout width so the scroll container
       // includes the full SVG (no max-width, useMaxWidth already false).
-      svg.style.width = plan.layoutWidth + 'px';
-      if (nh) svg.style.height = (nh * plan.scale) + 'px';
       const scroller = ensure ? ensure(node) : node;
       node.classList.add('is-scrollable');
       // A new figure starts at the left so every node is reachable; a
@@ -865,7 +881,14 @@
     mermaid.initialize({
       startOnLoad: false, theme: 'base', securityLevel: 'strict', useMaxWidth: false,
       fontFamily: mermaidFace,
-      htmlLabels: false, markdownAutoWrap: false, flowchart: { curve: 'linear', htmlLabels: false, padding: 12, wrappingWidth: 600, useMaxWidth: false },
+      htmlLabels: false, markdownAutoWrap: false,
+      flowchart: { curve: 'linear', htmlLabels: false, padding: 12, wrappingWidth: 600, useMaxWidth: false },
+      // Message rows step by text height plus boxMargin. A shorter margin
+      // keeps a sequence from stacking into two screens before the pane fit.
+      sequence: {
+        useMaxWidth: false, diagramMarginX: 12, diagramMarginY: 4,
+        actorMargin: 36, boxMargin: 4, boxTextMargin: 4, noteMargin: 6
+      },
       themeVariables: { background: bg, primaryColor: bg, primaryTextColor: ink, primaryBorderColor: ink, lineColor: ink,
         secondaryColor: bg, tertiaryColor: bg, mainBkg: bg, nodeBorder: ink, clusterBkg: bg, clusterBorder: ink, edgeLabelBackground: bg,
         fontFamily: mermaidFace, fontSize: '15px' }

@@ -93,8 +93,9 @@ pre code .kw { font-weight: 700; }
    on each side, 1.2rem gutter, and never more than the visible room so a
    sidenote shift cannot hide the figure. A Mermaid figure is scaled to the
    bled width as long as node labels stay at least ~13px; only then does it
-   scroll, starting at the left edge. Fitted (and smaller) diagrams are
-   centered; overflowing ones are not.
+   scroll, starting at the left edge. One taller than the reading pane is
+   scaled down to that pane (labels at least ~11px). Fitted (and smaller)
+   diagrams are centered; overflowing ones are not.
 
    The wrap itself does not scroll. An inner `.onyx-scroll` is the scroller,
    so the custom track and edge fades (absolutely positioned on the wrap)
@@ -390,7 +391,9 @@ a.file-open:hover { color: var(--text-normal) !important; }
    Natural size, centered when it fits. A diagram wider than the measure
    may use the bleed. A figure is scaled to the bled width as long as
    labels stay at least ~13px; only then does it scroll, starting at the
-   left so every node is reachable. Small ones are not upscaled. Default
+   left so every node is reachable. A figure taller than the reading pane
+   is scaled down to that pane, labels at least ~11px. Small ones are not
+   upscaled. Default
    overflow is visible so a tight figure is not given a scrollbar.
    Block layout (not flex): a scrolling flex box with justify-content
    toggling between center and start made horizontal trackpad scrolling

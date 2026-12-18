@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Review CriticMarkup (<kbd>⇧⌘C</kbd>): a list of every proposal in the open note, with Accept and Reject on each row (↑↓, ↩ / A, R, Esc).
 
 ### Changed
+- A Mermaid figure taller than the reading pane is scaled down so the whole of it fits on that pane (labels stay at least about 11px). Sequence diagrams also use a shorter gap between messages, so a handful of them fits on one screen ([docs](docs/reading.md)).
 - The focus graph, the atlas, and link hover cards are set like a plate. One pool of slate sits behind the note you’re on; links stay ink; ring guides are hairline circles. Atlas regions are a flat tint with an inner ruled circle, the name in letterspaced small caps (the same face as a PDF running head), a short rule in the region’s color, and an italic count. Focus · Atlas, Folders · Tags, Filter, and Find use that running head. The canvas still stays still unless a transition is already running ([docs](docs/graph.md)).
 
 ### Fixed
