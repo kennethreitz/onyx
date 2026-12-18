@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Search by meaning and Related Notes, computed entirely on your Mac from Apple's built-in word embeddings and a stemmed word index of the vault. Vault search (<kbd>⇧⌘F</kbd>) has a Text / Meaning switch, and Search by Meaning in the command palette and View menu opens it in Meaning mode. The Links sidebar gains a Related Notes section listing notes close in meaning to the open one that aren't already linked to it. The index builds in the background after a vault opens, is cached in `~/Library/Caches/Onyx/`, and updates only changed notes ([docs](docs/semantic-search.md)).
+
 ## [0.1.26] - 2026-12-18
 
 ### Changed

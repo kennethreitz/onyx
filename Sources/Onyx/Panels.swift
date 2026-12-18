@@ -782,6 +782,7 @@ private struct VaultPathDragCatcher: NSViewRepresentable {
 struct SearchPanel: View {
     @Bindable var ws: Workspace
     @State private var hits: [SearchHit] = []
+    @State private var semanticHits: [SemanticHit] = []
     @State private var task: Task<Void, Never>?
     @State private var millis = 0
     @FocusState private var focused: Bool
@@ -789,51 +790,125 @@ struct SearchPanel: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Color.faint)
-                TextField("Search vault  ·  tag:  path:  \"phrase\"", text: $ws.searchQuery)
+                TextField(
+                    ws.searchMode == .text ? "Search vault  ·  tag:  path:  \"phrase\"" : "Search by meaning or concept…",
+                    text: $ws.searchQuery
+                )
                     .textFieldStyle(.plain).font(.system(size: 12.5)).focused($focused)
-                Button {
-                    ws.openVaultReplace(query: ws.searchQuery)
-                } label: {
-                    Image(systemName: "arrow.left.arrow.right")
-                        .font(.system(size: 11)).foregroundStyle(Color.muted)
-                        .frame(width: 18, height: 18).contentShape(Rectangle())
+                if ws.searchMode == .text {
+                    Button {
+                        ws.openVaultReplace(query: ws.searchQuery)
+                    } label: {
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.system(size: 11)).foregroundStyle(Color.muted)
+                            .frame(width: 18, height: 18).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Replace in vault (⌥⇧⌘F)")
                 }
-                .buttonStyle(.plain)
-                .help("Replace in vault (⌥⇧⌘F)")
             }
             .padding(8).background(Color.paper, in: RoundedRectangle(cornerRadius: Radius.control))
             .overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(focused ? Color.cursorBlue.opacity(0.55) : Color.hairline, lineWidth: focused ? 1 : 0.8))
             .animation(Motion.hover, value: focused)
-            .padding(10)
+            .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 6)
+
+            // Quiet Text / Meaning mode switch
+            HStack(spacing: 2) {
+                ForEach(Workspace.SearchMode.allCases, id: \.self) { mode in
+                    let active = ws.searchMode == mode
+                    Button {
+                        withAnimation(Motion.quick) { ws.searchMode = mode }
+                    } label: {
+                        Text(mode.rawValue)
+                            .font(.system(size: 11, weight: active ? .medium : .regular))
+                            .foregroundStyle(active ? Color.ink : Color.faint)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                            .background(active ? Color.paper : Color.clear, in: RoundedRectangle(cornerRadius: Radius.control - 1))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: Radius.control - 1)
+                                    .strokeBorder(active ? Color.hairline : Color.clear, lineWidth: 0.6)
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(2)
+            .background(Color.ink.opacity(0.04), in: RoundedRectangle(cornerRadius: Radius.control))
+            .padding(.horizontal, 10).padding(.bottom, 6)
+
             if !ws.searchQuery.isEmpty {
-                Text("\(hits.count == 200 ? "200+" : String(hits.count)) results · \(millis) ms").font(.system(size: 10.5)).foregroundStyle(Color.faint)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 4)
+                if ws.searchMode == .meaning && ws.semanticIndex == nil && ws.isBuildingSemanticIndex {
+                    Text("Indexing notes…").font(.system(size: 10.5)).foregroundStyle(Color.faint)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 4)
+                } else {
+                    let count = ws.searchMode == .text ? hits.count : semanticHits.count
+                    let label = ws.searchMode == .text ? (count == 200 ? "200+" : String(count)) : String(count)
+                    let noun = ws.searchMode == .text ? "results" : "related"
+                    Text("\(label) \(noun) · \(millis) ms").font(.system(size: 10.5)).foregroundStyle(Color.faint)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 4)
+                }
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(hits) { h in NoteRow(ws: ws, path: h.path, detail: h.snippets.first ?? (h.path as NSString).deletingLastPathComponent) }
-                    if ws.searchQuery.isEmpty {
-                        QuietEmpty(title: "Search every note.", hint: "tag:name  ·  path:folder  ·  \"exact phrase\"")
-                    } else if hits.isEmpty && task == nil {
-                        QuietEmpty(title: "Nothing matches.", hint: "Try fewer words, or ⌘O to find a note by name.")
+                    if ws.searchMode == .text {
+                        ForEach(hits) { h in NoteRow(ws: ws, path: h.path, detail: h.snippets.first ?? (h.path as NSString).deletingLastPathComponent) }
+                        if ws.searchQuery.isEmpty {
+                            QuietEmpty(title: "Search every note.", hint: "tag:name  ·  path:folder  ·  \"exact phrase\"")
+                        } else if hits.isEmpty && task == nil {
+                            QuietEmpty(title: "Nothing matches.", hint: "Try fewer words, or ⌘O to find a note by name.")
+                        }
+                    } else {
+                        ForEach(semanticHits) { h in
+                            NoteRow(
+                                ws: ws,
+                                path: h.path,
+                                detail: h.snippet.isEmpty ? (h.path as NSString).deletingLastPathComponent : h.snippet,
+                                preview: true
+                            )
+                        }
+                        if ws.searchQuery.isEmpty {
+                            QuietEmpty(title: "Search by meaning.", hint: "Describe an idea in plain language — runs 100% on-device.")
+                        } else if ws.semanticIndex == nil && ws.isBuildingSemanticIndex {
+                            QuietEmpty(title: "Indexing notes…", hint: "Building the local meaning index in the background.")
+                        } else if semanticHits.isEmpty && task == nil {
+                            QuietEmpty(title: "No close matches.", hint: "Try rephrasing the idea, or switch to Text search.")
+                        }
                     }
                 }.thinScrollers()
             }
         }
         .onAppear { focused = true; run() }
         .onChange(of: ws.searchQuery) { run() }
+        .onChange(of: ws.searchMode) { run() }
+        .onChange(of: ws.semanticGen) { if ws.searchMode == .meaning { run() } }
         .onChange(of: ws.focusSearch) { focused = true }
     }
     func run() {
         task?.cancel()
         let q = ws.searchQuery
-        guard let snap = ws.snapshot, !q.trimmingCharacters(in: .whitespaces).isEmpty else { hits = []; task = nil; return }
-        task = Task {
-            try? await Task.sleep(nanoseconds: 90_000_000)
-            if Task.isCancelled { return }
-            let t0 = Date()
-            let r = await Task.detached { snap.search(q) }.value
-            if !Task.isCancelled { hits = r; millis = Int(Date().timeIntervalSince(t0) * 1000); task = nil }
+        let mode = ws.searchMode
+        guard let snap = ws.snapshot, !q.trimmingCharacters(in: .whitespaces).isEmpty else {
+            hits = []; semanticHits = []; task = nil; return
+        }
+        if mode == .text {
+            task = Task {
+                try? await Task.sleep(nanoseconds: 90_000_000)
+                if Task.isCancelled { return }
+                let t0 = Date()
+                let r = await Task.detached { snap.search(q) }.value
+                if !Task.isCancelled { hits = r; millis = Int(Date().timeIntervalSince(t0) * 1000); task = nil }
+            }
+        } else {
+            guard let sem = ws.semanticIndex else { semanticHits = []; task = nil; return }
+            task = Task {
+                try? await Task.sleep(nanoseconds: 90_000_000)
+                if Task.isCancelled { return }
+                let t0 = Date()
+                let r = await Task.detached { sem.search(q, snapshot: snap) }.value
+                if !Task.isCancelled { semanticHits = r; millis = Int(Date().timeIntervalSince(t0) * 1000); task = nil }
+            }
         }
     }
 }
@@ -888,6 +963,7 @@ struct InspectorView: View {
 struct LinksPane: View {
     @Bindable var ws: Workspace
     @State private var showUnlinked = false
+    @State private var showRelated = true
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -923,8 +999,38 @@ struct LinksPane: View {
                             }
                         }
                     }
+
+                    // On-device Related Notes (conceptually similar, not already directly linked)
+                    let _ = ws.semanticGen
+                    let related: [SemanticHit] = ws.semanticIndex?.relatedNotes(to: note.path, snapshot: snap, limit: 8) ?? []
+                    let relatedLabel = ws.semanticIndex == nil && ws.isBuildingSemanticIndex
+                        ? "RELATED NOTES"
+                        : "RELATED NOTES · \(related.count)"
+                    HStack(spacing: Space.s) {
+                        Button { withAnimation(Motion.quick) { showRelated.toggle() } } label: {
+                            HStack(spacing: Space.xs) {
+                                Image(systemName: "chevron.right").rotationEffect(.degrees(showRelated ? 90 : 0)).font(.system(size: 8, weight: .semibold))
+                                Text(relatedLabel).font(.system(size: TypeScale.label, weight: .semibold)).tracking(0.8)
+                            }.foregroundStyle(Color.faint)
+                        }.buttonStyle(.plain)
+                        Spacer(minLength: 0)
+                    }.padding(.horizontal, 14).padding(.top, 14).padding(.bottom, showRelated ? 4 : 0)
+                    if showRelated {
+                        if ws.semanticIndex == nil && ws.isBuildingSemanticIndex {
+                            Text("Indexing…")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(Color.faint)
+                                .padding(.horizontal, 14).padding(.vertical, 6)
+                        } else if related.isEmpty {
+                            QuietEmpty(title: "No related notes yet.", hint: "Conceptually similar notes that aren't already linked here.")
+                        } else {
+                            ForEach(related) { h in
+                                NoteRow(ws: ws, path: h.path, preview: true)
+                            }
+                        }
+                    }
                 } else {
-                    QuietEmpty(title: "Open a note to see its links.", hint: "Backlinks, unlinked mentions, and partOf / related rows for the current note.").padding(.top, Space.xs)
+                    QuietEmpty(title: "Open a note to see its links.", hint: "Backlinks, unlinked mentions, related notes, and partOf / related rows for the current note.").padding(.top, Space.xs)
                 }
             }.padding(.vertical, 8).thinScrollers()
         }

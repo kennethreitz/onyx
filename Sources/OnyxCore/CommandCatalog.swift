@@ -114,6 +114,7 @@ public enum CommandCatalog {
         cmd("focus", "Focus Mode", .view, [.command("f", control: true)], "arrow.up.left.and.arrow.down.right"),
         cmd("files", "Show Sidebar", .view, [.command("k")], "folder"),
         cmd("search", "Search Vault", .view, [.command("f", shift: true)], "magnifyingglass"),
+        cmd("semanticsearch", "Search by Meaning", .view, [], "text.magnifyingglass"),
         cmd("recent", "Recent Files", .view, [.command("r", shift: true)], "clock"),
         cmd("bookmarks", "Bookmarks", .view, [.command("b", shift: true)], "bookmark"),
         cmd("tags", "Tags", .view, [.command("t", shift: true)], "number"),

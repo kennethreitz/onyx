@@ -316,6 +316,7 @@ struct OnyxApp: App {
             Divider()
             ShortcutMenus.button("files", title: ws.sidebarVisible ? "Hide Sidebar" : "Show Sidebar") { ws.toggleDockedSidebar(.files) }
             ShortcutMenus.button("search") { ws.sidebarTab = .search; if !ws.sidebarVisible { ws.toggleSidebar() }; ws.focusSearch += 1 }
+            ShortcutMenus.button("semanticsearch") { ws.openSemanticSearch() }
             ShortcutMenus.button("recent") { ws.toggleSidebar(.recent) }
             ShortcutMenus.button("bookmarks") { ws.toggleSidebar(.bookmarks) }
             ShortcutMenus.button("tags") { ws.toggleSidebar(.tags) }

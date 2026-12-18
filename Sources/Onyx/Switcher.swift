@@ -270,6 +270,7 @@ enum PaletteCommands {
             item("newfolder") { ws.newFolder() },
             item("files", title: "Show files") { ws.toggleSidebar(.files) },
             item("search", title: "Search vault") { ws.sidebarTab = .search; if !ws.sidebarVisible { ws.toggleSidebar() }; ws.focusSearch += 1 },
+            item("semanticsearch", title: "Search by meaning") { ws.openSemanticSearch() },
             item("recent") { ws.toggleSidebar(.recent) },
             item("bookmarks") { ws.toggleSidebar(.bookmarks) },
             item("bookmark", title: "Bookmark / unbookmark this note") { ws.toggleBookmark() },

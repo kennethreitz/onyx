@@ -104,6 +104,45 @@ for (p, y) in bases.prefix(3) {
     bench("bases: \((p as NSString).lastPathComponent)") { Bases.run(f, view: 0, in: snap, from: p).rows.count }
 }
 
+// Semantic index benchmarks (using a disposable temp cache file)
+let semCache = FileManager.default.temporaryDirectory.appendingPathComponent("onyx-bench-sem-\(UUID().uuidString).bin")
+defer { try? FileManager.default.removeItem(at: semCache) }
+let sem = bench("semantic: cold build", 1) { SemanticIndex.build(snapshot: snap, cacheURL: semCache) }
+_ = bench("semantic: warm cache load", 3) { SemanticIndex.build(snapshot: snap, cacheURL: semCache) }
+_ = bench("semantic: incremental no-op update", 3) { sem.updating(snapshot: snap) }
+_ = bench("semantic: relatedNotes(hub)") { sem.relatedNotes(to: hub, snapshot: snap, limit: 8).count }
+_ = bench("semantic: search \"plain text durable software\"") { sem.search("plain text durable software", snapshot: snap).count }
+_ = bench("semantic: search \"music theory scales harmony\"") { sem.search("music theory scales harmony", snapshot: snap).count }
+
+if ProcessInfo.processInfo.environment["ONYX_BENCH_SEMANTIC_SAMPLES"] != nil {
+    let cacheBytes = (try? FileManager.default.attributesOfItem(atPath: semCache.path)[.size] as? Int) ?? 0
+    print("\n--- Semantic Quality Samples (cache: \(String(format: "%.2f", Double(cacheBytes) / 1_048_576.0)) MB, dim=\(sem.dim), embedded=\(sem.stats.embeddedCount)/\(sem.stats.noteCount)) ---")
+    let sampleNotes = [
+        snap.notes.keys.first(where: { $0.hasSuffix("Files That Outlive the App.md") }),
+        snap.notes.keys.first(where: { $0.hasSuffix("Music Theory.md") }),
+        hub
+    ].compactMap { $0 }
+    for notePath in sampleNotes {
+        print("\nRelated to: \(notePath)")
+        for h in sem.relatedNotes(to: notePath, snapshot: snap, limit: 5) {
+            print("  \(String(format: "%.3f", h.score))  \(h.path)")
+        }
+    }
+    let sampleQueries = [
+        "files that outlive apps and durable plain text",
+        "grief loss and spiritual faith",
+        "music theory scales chords and harmony",
+        "why sycophantic chatbots are dangerous"
+    ]
+    for q in sampleQueries {
+        print("\nMeaning search: \"\(q)\"")
+        for h in sem.search(q, snapshot: snap, limit: 5) {
+            print("  \(String(format: "%.3f", h.score))  \(h.path)")
+            if !h.snippet.isEmpty { print("         \(h.snippet)") }
+        }
+    }
+}
+
 if let out = ProcessInfo.processInfo.environment["ONYX_BENCH_JSON"] {
     let d = Dictionary(results.map { ($0.0, $0.1) }, uniquingKeysWith: { a, _ in a })
     try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys, .prettyPrinted]).write(to: URL(fileURLWithPath: out))

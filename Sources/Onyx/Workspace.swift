@@ -58,8 +58,20 @@ enum VersionCompareMode: String, CaseIterable, Identifiable {
 final class Workspace {
     // Vault
     private(set) var root: URL?
-    private(set) var snapshot: VaultSnapshot? { didSet { snapshotGen += 1 } }
+    private(set) var snapshot: VaultSnapshot? {
+        didSet {
+            snapshotGen += 1
+            if let snap = snapshot, !isInitialSemanticLoad {
+                scheduleSemanticBuild(snapshot: snap, incremental: semanticIndex != nil, delayNs: 600_000_000)
+            }
+        }
+    }
     private(set) var snapshotGen = 0
+    private(set) var semanticIndex: SemanticIndex?
+    private(set) var semanticGen = 0
+    private(set) var isBuildingSemanticIndex = false
+    @ObservationIgnored private var semanticTask: Task<Void, Never>?
+    @ObservationIgnored private var isInitialSemanticLoad = false
     let graphStore = GraphStore()
     private(set) var isIndexing = false
     private(set) var indexMillis = 0
@@ -171,7 +183,12 @@ final class Workspace {
     var outlineLock = false
     var editorJumpFromOutline = false
     var overlay: Overlay = .none { didSet { if overlay != oldValue { overlayChanged(from: oldValue) } } }
+    enum SearchMode: String, CaseIterable {
+        case text = "Text"
+        case meaning = "Meaning"
+    }
     var searchQuery = ""
+    var searchMode: SearchMode = .text
     var focusSearch = 0
     var graphAtlas = false {
         didSet {   // atlas ⇄ focus inside the graph updates its history entry rather than adding one
@@ -246,6 +263,8 @@ final class Workspace {
         text = ""; lastSaved = ""
         history = []; historyIndex = -1
         panes = []; focusedPane = 0; paneRatios = []; paneFrames = [:]; paneTop = [:]
+        semanticTask?.cancel(); semanticTask = nil
+        semanticIndex = nil; isBuildingSemanticIndex = false
         snapshot = nil
         syncLog = nil
         if let r = root, UserDefaults.standard.string(forKey: "onyx.vault") == r.path { UserDefaults.standard.removeObject(forKey: "onyx.vault") }
@@ -257,6 +276,8 @@ final class Workspace {
         if root != nil, root != next {
             persistSplitLayout()
             speech.stop()
+            semanticTask?.cancel(); semanticTask = nil
+            semanticIndex = nil; isBuildingSemanticIndex = false
             currentPath = nil
             text = ""; lastSaved = ""
             history = []; historyIndex = -1
@@ -288,9 +309,12 @@ final class Workspace {
             let snap = VaultSnapshot.scan(root: root, ignore: ignore)
             let ms = Int(Date().timeIntervalSince(t0) * 1000)
             await MainActor.run {
+                self.isInitialSemanticLoad = true
                 self.snapshot = snap
+                self.isInitialSemanticLoad = false
                 self.indexMillis = ms
                 self.isIndexing = false
+                self.scheduleSemanticBuild(snapshot: snap, incremental: false, delayNs: 0)
                 if let n = initialNote { self.openNote(n) }
                 else if self.daily.autorun {   // Daily notes "Open daily note on startup"
                     if restoreSplits { _ = self.restoreSplitLayout() }
@@ -1710,6 +1734,39 @@ final class Workspace {
     }
 
     func reindex() { if let root { let cur = currentPath; open(vault: root, initialNote: cur) } }
+
+    func openSemanticSearch() {
+        searchMode = .meaning
+        sidebarTab = .search
+        if !sidebarVisible { toggleSidebar() }
+        focusSearch += 1
+    }
+
+    private func scheduleSemanticBuild(snapshot snap: VaultSnapshot, incremental: Bool, delayNs: UInt64) {
+        semanticTask?.cancel()
+        guard let vaultRoot = root else { return }
+        let existing = incremental ? semanticIndex : nil
+        let cacheURL = SemanticIndex.cacheURL(for: vaultRoot)
+        if existing == nil { isBuildingSemanticIndex = true }
+        semanticTask = Task { [weak self] in
+            if delayNs > 0 { try? await Task.sleep(nanoseconds: delayNs) }
+            if Task.isCancelled { return }
+            let built: SemanticIndex = await Task.detached(priority: .utility) {
+                if let existing {
+                    return existing.updating(snapshot: snap, cacheURL: cacheURL)
+                } else {
+                    return SemanticIndex.build(snapshot: snap, cacheURL: cacheURL)
+                }
+            }.value
+            if Task.isCancelled { return }
+            await MainActor.run {
+                guard let self, self.root == vaultRoot else { return }
+                self.semanticIndex = built
+                self.semanticGen += 1
+                self.isBuildingSemanticIndex = false
+            }
+        }
+    }
 
     // MARK: Chrome
 
