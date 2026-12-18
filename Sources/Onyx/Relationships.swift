@@ -19,7 +19,7 @@ struct RelationshipsSection: View {
         VStack(alignment: .leading, spacing: 0) {
             if !parents.isEmpty || !unresolved.isEmpty {
                 title("Part of")
-                ForEach(parents, id: \.self) { NoteRow(ws: ws, path: $0, preview: true) }
+                ForEach(parents, id: \.self) { NoteRow(ws: ws, path: $0) }
                 ForEach(unresolved, id: \.target) { l in
                     Button { ws.openLink(l.target) } label: { Text("\(l.alias ?? l.target)  · create").font(.system(size: 12)).foregroundStyle(Color.muted) }
                         .buttonStyle(.plain).padding(.horizontal, 17).padding(.vertical, 4)
@@ -37,20 +37,20 @@ struct RelationshipsSection: View {
                         Text("SIBLINGS · \(siblings.count)").font(.system(size: 9.5, weight: .semibold)).tracking(0.8)
                     }.foregroundStyle(Color.faint).contentShape(Rectangle())
                 }.buttonStyle(.plain).padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 4)
-                if showSiblings { ForEach(siblings, id: \.self) { NoteRow(ws: ws, path: $0, preview: true) } }
+                if showSiblings { ForEach(siblings, id: \.self) { NoteRow(ws: ws, path: $0) } }
             }
             if !related.isEmpty {
                 title("Related · \(related.count)")
-                ForEach(related, id: \.self) { NoteRow(ws: ws, path: $0, preview: true) }
+                ForEach(related, id: \.self) { NoteRow(ws: ws, path: $0) }
             }
             ForEach(fields, id: \.kind) { f in
                 if !f.outgoing.isEmpty {
                     title(f.key)
-                    ForEach(f.outgoing, id: \.self) { NoteRow(ws: ws, path: $0, preview: true) }
+                    ForEach(f.outgoing, id: \.self) { NoteRow(ws: ws, path: $0) }
                 }
                 if !f.incoming.isEmpty {
                     title("\(f.key) · from")
-                    ForEach(f.incoming, id: \.self) { NoteRow(ws: ws, path: $0, preview: true) }
+                    ForEach(f.incoming, id: \.self) { NoteRow(ws: ws, path: $0) }
                 }
             }
         }
@@ -98,7 +98,6 @@ struct PartRow: View {
         .padding(.leading, 2).padding(.trailing, 12).frame(height: 24)
         .background(RoundedRectangle(cornerRadius: Radius.control).fill(ws.currentPath == path ? Color.ink.opacity(0.08) : (hover ? Color.ink.opacity(0.04) : .clear)).padding(.trailing, 5))
         .contentShape(Rectangle())
-        .background { GraphPreviewTrigger(ws: ws, path: path) }
         .contextMenu { FileMenu(ws: ws, path: path) }
         .onHover { hover = $0 }
         .onTapGesture { GraphPreviewController.shared.close(); ws.openNote(path) }
