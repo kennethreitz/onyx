@@ -864,8 +864,7 @@ struct SearchPanel: View {
                             NoteRow(
                                 ws: ws,
                                 path: h.path,
-                                detail: h.snippet.isEmpty ? (h.path as NSString).deletingLastPathComponent : h.snippet,
-                                preview: true
+                                detail: h.snippet.isEmpty ? (h.path as NSString).deletingLastPathComponent : h.snippet
                             )
                         }
                         if ws.searchQuery.isEmpty {
@@ -1025,7 +1024,7 @@ struct LinksPane: View {
                             QuietEmpty(title: "No related notes yet.", hint: "Conceptually similar notes that aren't already linked here.")
                         } else {
                             ForEach(related) { h in
-                                NoteRow(ws: ws, path: h.path, preview: true)
+                                NoteRow(ws: ws, path: h.path)
                             }
                         }
                     }
