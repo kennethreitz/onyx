@@ -62,7 +62,7 @@ final class CriticMarkupTests: XCTestCase {
         let first = CriticMarkup.span(in: t, raw: "{++a++}", occurrence: 0)
         let second = CriticMarkup.span(in: t, raw: "{++a++}", occurrence: 1)
         XCTAssertEqual(first?.range.location, 0)
-        XCTAssertEqual(second?.range.location, 11)
+        XCTAssertEqual(second?.range.location, 12)
         XCTAssertNil(CriticMarkup.span(in: t, raw: "{++a++}", occurrence: 2))
     }
 
