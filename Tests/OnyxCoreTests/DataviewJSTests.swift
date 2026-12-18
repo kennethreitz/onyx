@@ -219,4 +219,149 @@ final class DataviewJSTests: XCTestCase {
         """)
         XCTAssertTrue(h.contains("<h3>Planets</h3>"), h)
     }
+
+    /// A few real notes plus a pile of unrelated ones, so a folder query that
+    /// serializes the whole vault shows up as extra materialized paths.
+    func crowded(extra: Int = 80) -> VaultSnapshot {
+        var s = VaultSnapshot(root: URL(fileURLWithPath: "/tmp/none"))
+        let examples = [
+            "Examples/A.md": """
+            ---
+            type: example
+            order: 1
+            due: 2026-11-21
+            ---
+            # A
+            mood:: bright
+            #planet
+            [[B]]
+            - [ ] Write the page
+            """,
+            "Examples/B.md": """
+            ---
+            type: example
+            order: 2
+            ---
+            # B
+            mood:: calm
+            [[A]]
+            """,
+            "Examples/C.md": """
+            ---
+            type: note
+            order: 3
+            ---
+            # C
+            """,
+        ]
+        for (p, c) in examples {
+            s.notes[p] = VaultSnapshot.makeRecord(rel: p, content: c, mtime: now, ctime: now, size: c.utf8.count)
+        }
+        for i in 0..<extra {
+            let p = String(format: "Bulk/Note%03d.md", i)
+            let c = "---\ntype: bulk\n---\n# N\(i)\n"
+            s.notes[p] = VaultSnapshot.makeRecord(rel: p, content: c, mtime: now, ctime: now, size: c.utf8.count)
+        }
+        s.rebuildDerived()
+        return s
+    }
+
+    func run(_ src: String, in s: VaultSnapshot, from path: String, index: DataviewJS.Index) -> String {
+        switch DataviewJS.run(src, in: s, from: path, now: now, index: index) {
+        case .html(let h): return h
+        case .error(let e): return "ERROR:" + e
+        }
+    }
+
+    func testSeveralBlocksAndInlineQueriesShareOneIndex() {
+        let s = crowded()
+        let index = DataviewJS.Index()
+        let path = "Examples/A.md"
+        let examples: Set<String> = ["Examples/A.md", "Examples/B.md", "Examples/C.md"]
+
+        let table = run("""
+        dv.table(["Name", "Mood"], dv.pages('"Examples"').where(p => p.type == "example").sortBy(p => p.order).map(p => [p.file.link, p.mood]))
+        """, in: s, from: path, index: index)
+        XCTAssertTrue(table.contains("bright"), table)
+        XCTAssertTrue(table.contains("calm"), table)
+        XCTAssertTrue(table.contains("internal-link"), table)
+        XCTAssertFalse(table.contains(">C<") || table.contains(">C</"), table)
+        XCTAssertEqual(index.materializedPaths, examples)
+
+        let detail = run("""
+        const a = dv.page("Examples/A");
+        dv.list(dv.pages('"Examples"').sortBy(p => p.order).map(p => p.file.name));
+        dv.paragraph(a.file.tasks[0].text);
+        dv.paragraph(a.file.tasks[0].completed ? "done" : "open");
+        const due = a.due;
+        dv.paragraph(due instanceof Date ? (due.getFullYear() + "-" + String(due.getMonth()+1).padStart(2,"0") + "-" + String(due.getDate()).padStart(2,"0")) : "nodate");
+        dv.paragraph((a.file.etags || []).join(" "));
+        dv.paragraph("links:" + a.file.outlinks.map(l => l.name).join(","));
+        dv.paragraph("mood:" + a.mood);
+        dv.paragraph(String(dv.tryEvaluate("2 + order", { order: a.order })));
+        dv.paragraph(dv.current().file.name);
+        """, in: s, from: path, index: index)
+        XCTAssertTrue(detail.contains("A"), detail)
+        XCTAssertTrue(detail.contains("B"), detail)
+        XCTAssertTrue(detail.contains("C"), detail)
+        XCTAssertTrue(detail.contains("Write the page"), detail)
+        XCTAssertTrue(detail.contains("open"), detail)
+        XCTAssertTrue(detail.contains("2026-11-21"), detail)
+        XCTAssertTrue(detail.contains("#planet"), detail)
+        XCTAssertTrue(detail.contains("links:B"), detail)
+        XCTAssertTrue(detail.contains("mood:bright"), detail)
+        XCTAssertTrue(detail.contains(">3<") || detail.contains(">3</p>"), detail)
+        XCTAssertTrue(detail.contains("A"), detail)
+        XCTAssertFalse(detail.hasPrefix("ERROR:"), detail)
+        // The second block, including dv.current() and dv.page(), reused the pages already built.
+        XCTAssertEqual(index.materializedPaths, examples)
+
+        let count = run("dv.paragraph(String(dv.pages('\"Examples\"').length))", in: s, from: path, index: index)
+        XCTAssertTrue(count.contains("3"), count)
+        let missing = run("dv.paragraph(String(dv.pages('\"DoesNotExist\"').length))", in: s, from: path, index: index)
+        XCTAssertTrue(missing.contains("0"), missing)
+        XCTAssertEqual(index.materializedPaths, examples)
+
+        let inline = Dataview.rewriteInlineQueries(
+            "Count: `$= dv.pages('\"Examples\"').length`",
+            in: s, from: path, now: now, index: index)
+        XCTAssertEqual(inline.html, ["3"])
+        XCTAssertEqual(index.materializedPaths, examples, "inline `$=` must not serialize the vault again")
+
+        let one = run("dv.paragraph(dv.page('Bulk/Note000').file.name)", in: s, from: path, index: index)
+        XCTAssertTrue(one.contains("Note000"), one)
+        XCTAssertEqual(index.materializedPaths, examples.union(["Bulk/Note000.md"]))
+        XCTAssertFalse(index.materializedPaths.contains("Bulk/Note001.md"))
+    }
+
+    func testFullVaultPagesAreMaterializedOnce() {
+        let s = crowded(extra: 40)
+        let index = DataviewJS.Index()
+        let path = "Examples/A.md"
+        let first = run("dv.paragraph(String(dv.pages().length))", in: s, from: path, index: index)
+        XCTAssertTrue(first.contains(String(s.notes.count)), first)
+        XCTAssertEqual(index.materializedPaths, Set(s.notes.keys))
+        let again = run("dv.paragraph(String(dv.pages().length))", in: s, from: path, index: index)
+        XCTAssertTrue(again.contains(String(s.notes.count)), again)
+        XCTAssertEqual(DataviewJS.evalInline("dv.pages().length", in: s, from: path, now: now, index: index), String(s.notes.count))
+        XCTAssertEqual(index.materializedPaths.count, s.notes.count, "a second block and an inline `$=` must not rebuild page JSON")
+    }
+
+    func testPageLookupResolvesOneNote() {
+        var s = snap()
+        let other = "---\nmetal: Other\n---\n# Moon\n"
+        s.notes["A/Moon.md"] = VaultSnapshot.makeRecord(rel: "A/Moon.md", content: other, mtime: now, ctime: now, size: other.utf8.count)
+        for i in 0..<25 {
+            let p = "Bulk/N\(i).md"
+            let t = "# N\(i)\n"
+            s.notes[p] = VaultSnapshot.makeRecord(rel: p, content: t, mtime: now, ctime: now, size: t.utf8.count)
+        }
+        s.rebuildDerived()
+        let index = DataviewJS.Index()
+        let from = "Knowledge/Astrology/Planets/Sun.md"
+        XCTAssertEqual(DataviewJS.evalInline("dv.page('Moon').metal", in: s, from: from, now: now, index: index), "Other")
+        XCTAssertEqual(index.materializedPaths, ["A/Moon.md"])
+        XCTAssertEqual(DataviewJS.evalInline("dv.page('Knowledge/Astrology/Planets/Moon').metal", in: s, from: from, now: now, index: index), "Silver")
+        XCTAssertEqual(index.materializedPaths, ["A/Moon.md", "Knowledge/Astrology/Planets/Moon.md"])
+    }
 }

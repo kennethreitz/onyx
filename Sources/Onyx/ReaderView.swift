@@ -319,6 +319,9 @@ enum ReaderPayload {
         let fm = Frontmatter.parse(text)
         var body = fieldsHTML(text, path: path, snap: snap)
         // Dataview blocks become placeholders, computed here.
+        // One index for every dataviewjs block and `$=` query, so a note that
+        // asks for the same pages several times serializes each page once.
+        let jsIndex = DataviewJS.Index()
         var dv: [String] = []
         let ns = body as NSString
         var out = ""
@@ -331,7 +334,7 @@ enum ReaderPayload {
             let lang = ns.substring(with: m.range(at: 1))
             let query = ns.substring(with: m.range(at: 2))
             if lang == "dataviewjs" {
-                switch DataviewJS.run(query, in: snap, from: path) {
+                switch DataviewJS.run(query, in: snap, from: path, index: jsIndex) {
                 case .html(let h): dv.append(h)
                 case .error(let e): dv.append("<div class=\"dataview-error\"><span>dataviewjs</span> \(esc(e))<pre>\(esc(query))</pre></div>")
                 }
@@ -342,7 +345,7 @@ enum ReaderPayload {
         }
         out += ns.substring(from: last)
         body = out
-        let inline = Dataview.rewriteInlineQueries(body, in: snap, from: path)
+        let inline = Dataview.rewriteInlineQueries(body, in: snap, from: path, index: jsIndex)
         body = inline.text
         let dvinline = inline.html
 
@@ -511,10 +514,10 @@ enum ReaderPayload {
         let symbols = cal.veryShortWeekdaySymbols
         let first = cal.firstWeekday  // 1 = Sunday
         let weekdays = (0..<7).map { symbols[($0 + first - 1) % 7] }
+        let fmt = DateFormatter(); fmt.calendar = cal; fmt.locale = .current; fmt.setLocalizedDateFormatFromTemplate("MMMM yyyy")
         let months = r.calendar.map { mon -> String in
             var comps = DateComponents(); comps.year = mon.year; comps.month = mon.month; comps.day = 1
             let start = cal.date(from: comps) ?? Date()
-            let fmt = DateFormatter(); fmt.calendar = cal; fmt.locale = .current; fmt.setLocalizedDateFormatFromTemplate("MMMM yyyy")
             let caption = fmt.string(from: start)
             let weekdayRow = weekdays.map { "<span>\(esc($0))</span>" }.joined()
             let pad = ((cal.component(.weekday, from: start) - first) + 7) % 7

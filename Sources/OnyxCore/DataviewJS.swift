@@ -3,15 +3,86 @@ import JavaScriptCore
 
 /// DataviewJS in a JavaScriptCore sandbox: a `dv` API backed by the vault index,
 /// no network and no file writes. Output is collected and rendered as HTML.
+///
+/// Page objects are built when a query asks for them (`dv.pages`, `dv.page`,
+/// `dv.current`) and reused across every block that shares an `Index`. A render
+/// never serializes the rest of the vault into JavaScript source.
 public enum DataviewJS {
     public enum Outcome: Sendable {
         case html(String)
         case error(String)
     }
 
+    /// Page JSON shared by every DataviewJS block and inline `$=` query in one render.
+    /// Safe to use from the script bridges of a single evaluation at a time; the lock
+    /// only guards the cache itself.
+    public final class Index: @unchecked Sendable {
+        private let lock = NSLock()
+        private var encoded: [String: String] = [:]
+        private var built: Set<String> = []
+        private var orderedPaths: [String]?
+
+        public init() {}
+
+        /// Vault paths whose page JSON was built for this index. A later block that
+        /// asks for the same page does not add it again.
+        var materializedPaths: Set<String> {
+            lock.lock(); defer { lock.unlock() }
+            return built
+        }
+
+        func pageJSON(path: String, snap: VaultSnapshot) -> String? {
+            lock.lock()
+            if let hit = encoded[path] {
+                lock.unlock()
+                return hit
+            }
+            lock.unlock()
+            guard let note = snap.notes[path] else { return nil }
+            let fresh = DataviewJS.encodeJSON(DataviewJS.pageJSON(note, snap: snap))
+            lock.lock()
+            if let hit = encoded[path] {
+                lock.unlock()
+                return hit
+            }
+            encoded[path] = fresh
+            built.insert(path)
+            lock.unlock()
+            return fresh
+        }
+
+        /// Note paths in sorted order, computed once per index. `dv.pages` asks for this
+        /// on every block; sorting the whole vault each time was pure overhead.
+        func notePaths(_ snap: VaultSnapshot) -> [String] {
+            lock.lock()
+            if let orderedPaths {
+                lock.unlock()
+                return orderedPaths
+            }
+            lock.unlock()
+            let fresh = snap.notes.keys.sorted()
+            lock.lock()
+            if orderedPaths == nil { orderedPaths = fresh }
+            let result = orderedPaths ?? fresh
+            lock.unlock()
+            return result
+        }
+
+        /// JSON array of page objects, in `paths` order, skipping paths that are not notes.
+        func pagesJSON(_ paths: [String], snap: VaultSnapshot) -> String {
+            var parts: [String] = []
+            parts.reserveCapacity(paths.count)
+            for path in paths {
+                if let json = pageJSON(path: path, snap: snap) { parts.append(json) }
+            }
+            return "[" + parts.joined(separator: ",") + "]"
+        }
+    }
+
     /// Run a ```dataviewjs block. Output from dv.table/list/taskList/paragraph/header/span/el is concatenated.
-    public static func run(_ source: String, in snap: VaultSnapshot, from path: String, now: Date = Date()) -> Outcome {
-        let (r, err) = evaluate(source, in: snap, from: path, now: now, expression: false)
+    /// Pass the same `index` for every block in a render so each page is serialized once.
+    public static func run(_ source: String, in snap: VaultSnapshot, from path: String, now: Date = Date(), index: Index? = nil) -> Outcome {
+        let (r, err) = evaluate(source, in: snap, from: path, now: now, expression: false, index: index ?? Index())
         if let err { return .error(err) }
         guard let r else { return .error("DataviewJS returned nothing") }
         if r.html.isEmpty, let v = r.value, v != "undefined", v != "" {
@@ -21,8 +92,8 @@ public enum DataviewJS {
     }
 
     /// Evaluate an inline `$= expr` and return an HTML snippet.
-    public static func evalInline(_ source: String, in snap: VaultSnapshot, from path: String, now: Date = Date()) -> String {
-        let (r, err) = evaluate(source, in: snap, from: path, now: now, expression: true)
+    public static func evalInline(_ source: String, in snap: VaultSnapshot, from path: String, now: Date = Date(), index: Index? = nil) -> String {
+        let (r, err) = evaluate(source, in: snap, from: path, now: now, expression: true, index: index ?? Index())
         if let err { return "<span class=\"dataview-inline-error\">\(Dataview.esc(err))</span>" }
         if let r {
             if !r.html.isEmpty { return r.html }
@@ -36,25 +107,21 @@ public enum DataviewJS {
         var value: String?
     }
 
-    static func evaluate(_ source: String, in snap: VaultSnapshot, from path: String, now: Date, expression: Bool) -> (ScriptResult?, String?) {
+    static func evaluate(_ source: String, in snap: VaultSnapshot, from path: String, now: Date, expression: Bool, index: Index) -> (ScriptResult?, String?) {
         let ctx = JSContext()!
         var jsError: String?
         ctx.exceptionHandler = { _, exc in
             jsError = exc?.toString() ?? "JavaScript error"
         }
-        let payload: [String: Any] = [
-            "pages": snap.sortedNotePaths.compactMap { snap.notes[$0].map { pageJSON($0, snap: snap) } },
-            "current": path,
-            "now": iso(now),
-        ]
-        guard let data = try? JSONSerialization.data(withJSONObject: payload),
-              let json = String(data: data, encoding: .utf8) else {
-            return (nil, "Couldn’t build the DataviewJS index")
-        }
+        // Pages stay on the Swift side until `dv.pages` / `dv.page` / `dv.current`
+        // ask for them. Embedding the vault as a JS string literal compiled the
+        // whole index once per block, on the thread that renders the note.
         ctx.evaluateScript(prelude)
         if let jsError { return (nil, jsError) }
-        installBridges(ctx, snap: snap, path: path, now: now)
-        ctx.evaluateScript("OnyxDV.load(\(jsonLiteral(json)))")
+        installBridges(ctx, snap: snap, path: path, now: now, index: index)
+        ctx.setObject(path, forKeyedSubscript: "_onyxCurrentPath" as NSString)
+        ctx.setObject(iso(now), forKeyedSubscript: "_onyxNow" as NSString)
+        ctx.evaluateScript("OnyxDV.load(_onyxCurrentPath, _onyxNow)")
         if let jsError { return (nil, jsError) }
 
         let wrapped: String
@@ -76,17 +143,27 @@ public enum DataviewJS {
         return (parsed, nil)
     }
 
-        static func jsonLiteral(_ s: String) -> String {
-        let data = try! JSONSerialization.data(withJSONObject: [s])
-        var t = String(data: data, encoding: .utf8) ?? "[\"\"]"
-        t.removeFirst(); t.removeLast()
-        return t
-    }
-
-    static func iso(_ d: Date) -> String {
+    // ISO8601DateFormatter is expensive to create and not safe to share without a lock.
+    private static let isoLock = NSLock()
+    private static let isoFractional: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.string(from: d)
+        return f
+    }()
+    private static let isoInternet: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    static func iso(_ d: Date) -> String {
+        isoLock.lock(); defer { isoLock.unlock() }
+        return isoFractional.string(from: d)
+    }
+
+    static func date(from isoString: String) -> Date? {
+        isoLock.lock(); defer { isoLock.unlock() }
+        return isoFractional.date(from: isoString) ?? isoInternet.date(from: isoString)
     }
 
     static func pageJSON(_ n: NoteRecord, snap: VaultSnapshot) -> [String: Any] {
@@ -353,12 +430,40 @@ public enum DataviewJS {
         return s
     }
 
-    static func installBridges(_ ctx: JSContext, snap: VaultSnapshot, path: String, now: Date) {
+    static func stringList(_ raw: String?) -> [String] {
+        guard let raw, let data = raw.data(using: .utf8),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return [] }
+        return arr.compactMap { $0 as? String }
+    }
+
+    /// `query` is a `dv.page` argument with one trailing `.md` already removed.
+    /// Exact path wins; otherwise the first note in sorted-path order whose name or
+    /// path matches, which is what the old in-memory scan returned.
+    static func resolvePagePath(_ query: String, snap: VaultSnapshot) -> String? {
+        if snap.notes[query] != nil { return query }
+        let withMD = query + ".md"
+        if snap.notes[withMD] != nil { return withMD }
+        let name = (query as NSString).lastPathComponent.lowercased()
+        let lower = query.lowercased()
+        let lowerMD = lower + ".md"
+        func matches(_ path: String) -> Bool {
+            guard let note = snap.notes[path] else { return false }
+            let pl = path.lowercased()
+            return note.name.lowercased() == name || pl == lower || pl == lowerMD
+        }
+        if !snap.namesIndex.isEmpty {
+            return (snap.namesIndex[name] ?? []).filter(matches).min()
+        }
+        guard !snap.notes.isEmpty else { return nil }
+        return snap.sortedNotePaths.first(where: matches)
+    }
+
+    static func installBridges(_ ctx: JSContext, snap: VaultSnapshot, path: String, now: Date, index: Index) {
         let pages: @convention(block) (String?) -> String = { src in
             let trimmed = src?.trimmingCharacters(in: .whitespacesAndNewlines)
             let arg: String? = (trimmed == nil || trimmed == "" || trimmed == "undefined" || trimmed == "null") ? nil : src
             do {
-                let paths = try Dataview.pagePaths(arg, in: snap, from: path)
+                let paths = try Dataview.pagePaths(arg, in: snap, from: path, ordered: index.notePaths(snap))
                 return encodeJSON(paths)
             } catch {
                 return encodeJSON(["error": String(describing: error)])
@@ -427,7 +532,18 @@ public enum DataviewJS {
         let markdown: @convention(block) (String?, String?) -> String = { kind, payload in
             markdownFromJS(kind ?? "", payload ?? "", snap: snap)
         }
+        let loadPages: @convention(block) (String?) -> String = { raw in
+            index.pagesJSON(stringList(raw), snap: snap)
+        }
+        let resolvePage: @convention(block) (String?) -> String? = { raw in
+            guard let raw else { return nil }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty || trimmed == "undefined" || trimmed == "null" { return nil }
+            return resolvePagePath(trimmed, snap: snap)
+        }
         ctx.setObject(pages, forKeyedSubscript: "_onyxPages" as NSString)
+        ctx.setObject(loadPages, forKeyedSubscript: "_onyxLoadPages" as NSString)
+        ctx.setObject(resolvePage, forKeyedSubscript: "_onyxResolvePage" as NSString)
         ctx.setObject(load, forKeyedSubscript: "_onyxLoad" as NSString)
         ctx.setObject(normalize, forKeyedSubscript: "_onyxNormalize" as NSString)
         ctx.setObject(csv, forKeyedSubscript: "_onyxCSV" as NSString)
@@ -459,12 +575,8 @@ public enum DataviewJS {
         if let a = v as? [Any] { return .list(a.map(dvValue)) }
         if let d = v as? [String: Any] {
             if let p = d["__l"] as? String { return .link(path: p, name: d["name"] as? String ?? p) }
-            if let isoStr = d["__d"] as? String {
-                let f = ISO8601DateFormatter()
-                f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-                if let date = f.date(from: isoStr) ?? ISO8601DateFormatter().date(from: isoStr) {
-                    return .date(date, dayOnly: false)
-                }
+            if let isoStr = d["__d"] as? String, let date = date(from: isoStr) {
+                return .date(date, dayOnly: false)
             }
         }
         return .string("\(v)")
@@ -793,49 +905,22 @@ public enum DataviewJS {
       };
       if (!Array.prototype.limit) Array.prototype.limit = function(n){ return this.slice(0, n); };
 
-      var pages = [], byPath = {}, currentPath = '', now = new Date(), out = [];
+      var pageCache = {}, currentPath = '', now = new Date(), out = [];
 
-      function matchFrom(source, page) {
-        if (source == null || String(source).trim() === '') return true;
-        var s = String(source).trim();
-        var parts = [], tok = '', i, q = '', c;
-        function push(){ if (tok.trim()) parts.push(tok.trim()); tok = ''; }
-        for (i = 0; i < s.length; i++) {
-          c = s[i];
-          if (q) { if (c === q) q = ''; tok += c; }
-          else if (c === '"' || c === "'") { q = c; tok += c; }
-          else if (/\s/.test(c)) push();
-          else tok += c;
-        }
-        push();
-        var anyPos = false, hitPos = false, neg = false, p;
-        for (i = 0; i < parts.length; i++) {
-          p = parts[i];
-          if (/^(OR|AND)$/i.test(p)) continue;
-          if (p === '-' || p === '!') { neg = true; continue; }
-          var raw = p.replace(/^["']|["']$/g, '');
-          var ok;
-          if (raw.charAt(0) === '#') {
-            var tag = raw.slice(1).toLowerCase();
-            var tags = (page.file && page.file.etags) || [];
-            ok = tags.some(function(t){ t = String(t).replace(/^#/, '').toLowerCase(); return t === tag || t.indexOf(tag + '/') === 0; });
-          } else {
-            var folder = raw.replace(/\/$/, '');
-            ok = page.file.path === folder || page.file.path === folder + '.md' || page.file.path.indexOf(folder + '/') === 0;
+      function hydrate(paths) {
+        var missing = [], i, p, data, found = [];
+        for (i = 0; i < paths.length; i++) if (!pageCache[paths[i]]) missing.push(paths[i]);
+        if (missing.length) {
+          data = JSON.parse(_onyxLoadPages(JSON.stringify(missing)));
+          for (i = 0; i < data.length; i++) {
+            p = revive(data[i]);
+            if (p && p.file && p.file.path) pageCache[p.file.path] = p;
           }
-          if (neg) { if (ok) return false; neg = false; }
-          else { anyPos = true; if (ok) hitPos = true; }
         }
-        return !anyPos || hitPos;
+        for (i = 0; i < paths.length; i++) if (pageCache[paths[i]]) found.push(pageCache[paths[i]]);
+        return found;
       }
 
-      function linkOf(page) {
-        if (!page) return null;
-        if (page.__l) return page;
-        if (page.file && page.file.link) return page.file.link;
-        if (page.file) return { __l: page.file.path, name: page.file.name };
-        return page;
-      }
       function flattenCell(v) {
         if (v == null) return null;
         if (v instanceof Date) return v.toISOString().slice(0, 19).replace('T', ' ');
@@ -846,17 +931,23 @@ public enum DataviewJS {
       }
 
       var dv = {};
-      dv.pages = function(source){ return dv.pagePaths(source).map(function(p){ return byPath[p]; }).filter(Boolean); };
-      dv.current = function(){ return byPath[currentPath] || null; };
+      dv.pages = function(source){ return hydrate(dv.pagePaths(source)); };
+      dv.current = function(){
+        if (!currentPath) return null;
+        var found = hydrate([currentPath]);
+        return found[0] || null;
+      };
       dv.page = function(path){
         if (!path) return dv.current();
         if (typeof path === 'object' && path.file) return path;
         if (typeof path === 'object' && path.__l) path = path.__l;
         var s = String(path).replace(/\.md$/,'');
-        if (byPath[s] || byPath[s + '.md']) return byPath[s] || byPath[s + '.md'];
-        var name = s.split('/').pop().toLowerCase();
-        var hits = pages.filter(function(p){ return p.file.name.toLowerCase() === name || p.file.path.toLowerCase() === s.toLowerCase() || p.file.path.toLowerCase() === (s + '.md').toLowerCase(); });
-        return hits.length === 1 ? hits[0] : (hits[0] || null);
+        if (pageCache[s]) return pageCache[s];
+        if (pageCache[s + '.md']) return pageCache[s + '.md'];
+        var resolved = _onyxResolvePage(s);
+        if (!resolved) return null;
+        var found = hydrate([resolved]);
+        return found[0] || null;
       };
       dv.date = function(x){
         if (x == null || x === '') return new Date(now);
@@ -1049,13 +1140,10 @@ public enum DataviewJS {
 
 
       return {
-        load: function(json){
-          var data = JSON.parse(json);
-          currentPath = data.current || '';
-          now = data.now ? new Date(data.now) : new Date();
-          pages = (data.pages || []).map(revive);
-          byPath = {};
-          pages.forEach(function(p){ if (p && p.file) byPath[p.file.path] = p; });
+        load: function(current, nowStr){
+          currentPath = current || '';
+          now = nowStr ? new Date(nowStr) : new Date();
+          pageCache = {};
           out = [];
           globalThis.dv = dv;
           globalThis.dataview = dv;
