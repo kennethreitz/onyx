@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.26] - 2026-12-18
+
 ### Changed
 - Performance pass across indexing, search, inspector, graph, tags, Dataview, and editor highlighting: faster UTF-8 word counting and shared line/UTF-16 parsing in `NoteParser.summarize` (cold open ~23% faster, serial summarize ~2× faster); zero-copy `memmem` snippet extraction in vault search (6–9× faster); lazy skip-ranges and batched parallel scanning in unlinked mentions (~10× faster); concurrent batch file refresh on watcher churn (~6.5× faster); parallel link resolution in `GraphIndex.build` (~7.5× faster) and `GraphData.build` (~3.4× faster); Schwartzian-transform sorting and parallel task extraction in Dataview (~3–3.5× faster); parallel tag-rename planning (~6× faster); and a fast UTF-8 precheck plus reused parse state in `CriticMarkup.find` so notes without CriticMarkup skip full-document scans on every keystroke.
+- DataviewJS blocks and inline `$=` queries load note pages on demand instead of serializing and parsing the whole vault on the main thread for every block; queries fetch only the notes they touch, and one render shares that work across its blocks. Git history date parsing reuses its date formatters.
 
 ## [0.1.25] - 2026-12-17
 
