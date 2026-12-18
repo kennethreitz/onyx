@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.25] - 2026-12-17
+
 ### Added
 - CriticMarkup in the note: `{++add++}`, `{--delete--}`, `{~~old~>new~~}`, `{==mark==}`, and `{>>comment<<}`. The reader draws them; hover for Accept and Reject, which rewrite the source as one undoable edit. A comment may cling to a mark. Format ▸ Suggest Addition / Deletion / Substitution, Mark for Review, and Add Review Comment wrap the selection. Obsidian’s bare `==highlight==` is unchanged ([docs](docs/criticmarkup.md)).
 - Review CriticMarkup (<kbd>⇧⌘C</kbd>): a list of every proposal in the open note, with Accept and Reject on each row (↑↓, ↩ / A, R, Esc).
