@@ -55,6 +55,7 @@ struct GraphView: View {
     /// zooms under the pointer, and the focus graph follows the note you're on.
     var docked = false
     @State private var frameInWindow: CGRect = .zero
+    @State private var hostWindow = GraphWindowReference()
     var store: GraphStore { ws.graphStore }
 
     // focus state
@@ -116,6 +117,7 @@ struct GraphView: View {
                 setFocus(i)
             }
         }
+        .background(GraphWindowReader(reference: hostWindow).frame(width: 0, height: 0))
         .onDisappear {
             pendingClick?.cancel(); pendingClick = nil
             store.atlasEscapesToFit = nil
@@ -966,7 +968,11 @@ struct GraphView: View {
     func installMonitors() {
         guard monitors.isEmpty else { return }
         if let m = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { e in
-            var loc = e.window.map { w -> CGPoint in let p = e.locationInWindow; return CGPoint(x: p.x, y: (w.contentView?.bounds.height ?? 0) - p.y) } ?? .zero
+            // Local monitors receive events for every window. Leave Settings and other
+            // windows alone, even when their pointer coordinates overlap the graph.
+            guard let w = e.window, w === hostWindow.view?.window, let content = w.contentView else { return e }
+            let p = e.locationInWindow
+            var loc = CGPoint(x: p.x, y: content.bounds.height - p.y)
             guard frameInWindow.contains(loc) else { return e }
             if docked {
                 guard ws.overlay == .none else { return e }
@@ -1001,5 +1007,28 @@ struct GraphView: View {
             default: return e
             }
         }) { monitors.append(m) }
+    }
+}
+
+@MainActor
+private final class GraphWindowReference {
+    weak var view: NSView?
+}
+
+private struct GraphWindowReader: NSViewRepresentable {
+    let reference: GraphWindowReference
+
+    final class Anchor: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Anchor {
+        let view = Anchor()
+        reference.view = view
+        return view
+    }
+
+    func updateNSView(_ view: Anchor, context: Context) {
+        reference.view = view
     }
 }
