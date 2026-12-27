@@ -7,16 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-- Dragging a sidebar note always shows the drag preview. Dropping requires ⌘; without it, the target shows an × and “Hold ⌘”, and updates immediately when ⌘ is pressed or released.
-
-### Fixed
-- Sidebar note dragging now consistently requires ⌘, including bookmark reordering. ⌘-drags work across the file tree, Search, Recent, Links, Tags, Bookmarks, and Outline, and hovering over the Files or Bookmarks tab during a drag opens that panel.
-- Closing Review CriticMarkup no longer flashes the system focus ring.
-- CriticMarkup containing inline code now appears in the editor and review list; the reader also renders proposals across Markdown blocks and overlapping formatting, and preserves their original source for Accept and Reject.
+## [0.1.27] - 2026-12-27
 
 ### Added
-- Search by meaning and Related Notes, computed entirely on your Mac from Apple's built-in word embeddings and a stemmed word index of the vault. Vault search (<kbd>⇧⌘F</kbd>) has a Text / Meaning switch, and Search by Meaning in the command palette and View menu opens it in Meaning mode. The Links sidebar gains a Related Notes section listing notes close in meaning to the open one that aren't already linked to it. The index builds in the background after a vault opens, is cached in `~/Library/Caches/Onyx/`, and updates only changed notes ([docs](docs/semantic-search.md)).
+- Search by meaning and Related Notes, computed entirely on your Mac from Apple's built-in word embeddings and a stemmed word index of the vault. Vault search (<kbd>⇧⌘F</kbd>) has a Text / Meaning switch, and Search by Meaning in the command palette and View menu opens it in Meaning mode. The Links sidebar gains a Related Notes section listing notes close in meaning to the open one that aren't already connected to it. The index builds in the background after a vault opens, is cached in `~/Library/Caches/Onyx/`, and updates only changed notes ([docs](docs/semantic-search.md)).
+
+### Changed
+- Sidebar note dragging works consistently across the file tree, Search, Recent, Links, Tags, Bookmarks, and Outline. Dragging always shows the drag preview, but moving, pinning, or reordering a note requires holding ⌘ when dropping. Without ⌘, valid drop targets show an × and “Hold ⌘”, and the indicator updates immediately when ⌘ is pressed or released. Holding a dragged note over the Files or Bookmarks tab opens that panel ([docs](docs/navigation.md)).
+- Removed hover preview tooltips from semantic search results and Related Notes, and hover graph preview popovers from relationship rows in the Links sidebar.
+- Rewrote the README as a shorter introduction comparing Onyx with Obsidian, and moved the Dataview reference to its own page ([docs](docs/dataview.md)).
+
+### Fixed
+- CriticMarkup containing inline code now appears in the editor and review list. The reader renders proposals across Markdown blocks and overlapping formatting, and keeps their original source for Accept and Reject. Mismatched delimiters remain literal without affecting the proposals that follow ([docs](docs/criticmarkup.md)).
+- Closing Review CriticMarkup no longer flashes the system focus ring.
 
 ## [0.1.26] - 2026-12-18
 
