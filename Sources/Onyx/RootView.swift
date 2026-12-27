@@ -661,6 +661,8 @@ struct RootView: View {
             if e.window != nil, e.window === MainWindow.current, ws.overlay == .none || ws.overlay == .graph {
                 if KeyChord.matches(e, command: "back") { ws.goBack(); return nil }
                 if KeyChord.matches(e, command: "forward") { ws.goForward(); return nil }
+                if KeyChord.matches(e, command: "daily-prev") { ws.openDaily(offset: -1); return nil }
+                if KeyChord.matches(e, command: "daily-next") { ws.openDaily(offset: 1); return nil }
                 if KeyChord.matches(e, command: "nexttab"), ws.focusedHasMultipleTabs { ws.selectNextTab(1); return nil }
                 if KeyChord.matches(e, command: "prevtab"), ws.focusedHasMultipleTabs { ws.selectNextTab(-1); return nil }
                 if mods == [.command], ws.focusedHasMultipleTabs,
@@ -1007,8 +1009,8 @@ struct NavChevrons: View {
     var only: Which = .both
     var body: some View {
         HStack(spacing: 1) {
-            if only != .forward { chevron("chevron.left", enabled: ws.canGoBack, help: "Back (⌘[)") { ws.goBack() } }
-            if only != .back { chevron("chevron.right", enabled: ws.canGoForward, help: "Forward (⌘])") { ws.goForward() } }
+            if only != .forward { chevron("chevron.left", enabled: ws.canGoBack, help: "Back (⌥⌘[)") { ws.goBack() } }
+            if only != .back { chevron("chevron.right", enabled: ws.canGoForward, help: "Forward (⌥⌘])") { ws.goForward() } }
         }
     }
     func chevron(_ symbol: String, enabled: Bool, help: String, action: @escaping () -> Void) -> some View {

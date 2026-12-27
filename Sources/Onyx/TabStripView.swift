@@ -67,7 +67,7 @@ struct TabStripView: View {
                     }
                     .buttonStyle(.plain)
                     .onHover { addHover = $0 }
-                    .help("New tab (⌥⌘T)")
+                    .help("New tab (⌘T)")
                     .padding(.trailing, 6)
                 }
                 .frame(height: 28)

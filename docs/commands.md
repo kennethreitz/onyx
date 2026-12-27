@@ -127,11 +127,11 @@ Backlinks lists notes that link to the current one (click to open at that line) 
 
 | Command | Default |
 | --- | --- |
-| Today’s Daily Note | <kbd>⌘T</kbd> · <kbd>⌘\</kbd> |
-| Previous Daily Note | <kbd>⌥⌘[</kbd> |
-| Next Daily Note | <kbd>⌥⌘]</kbd> |
-| Back | <kbd>⌘[</kbd> |
-| Forward | <kbd>⌘]</kbd> |
+| Today’s Daily Note | <kbd>⌘\</kbd> |
+| Previous Daily Note | <kbd>⌘[</kbd> |
+| Next Daily Note | <kbd>⌘]</kbd> |
+| Back | <kbd>⌥⌘[</kbd> |
+| Forward | <kbd>⌥⌘]</kbd> |
 | Homepage | <kbd>⇧⌘H</kbd> |
 | Open Random Note | — |
 | Focus Graph | <kbd>⌘G</kbd> |

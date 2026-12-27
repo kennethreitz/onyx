@@ -29,7 +29,7 @@ All of these are in **View ▸ Folding** and the command palette. You can rebind
 | Fold All Headings and Lists | <kbd>⌥⇧⌘←</kbd> | |
 | Unfold All | <kbd>⌥⇧⌘→</kbd> | |
 
-These defaults follow Xcode because <kbd>⌥⌘[</kbd> and <kbd>⌥⌘]</kbd> already go to the previous and next daily note. In the reader, Fold Section, Unfold Section, and Toggle Fold act on the section you're reading.
+These defaults follow Xcode because <kbd>⌥⌘[</kbd> and <kbd>⌥⌘]</kbd> are Back and Forward. In the reader, Fold Section, Unfold Section, and Toggle Fold act on the section you're reading.
 
 ## Settings and storage
 

@@ -14,13 +14,13 @@
 | <kbd>⌘G</kbd> · <kbd>⇧⌘G</kbd> · <kbd>⌥⌘G</kbd> | Focus graph overlay · atlas overlay · graph in a pane. <kbd>⌘G</kbd> or the title-bar button again closes the overlay; <kbd>⇧⌘G</kbd> closes the atlas if it is already showing. In the atlas, double-click a folder to fill the view; double-click empty space or <kbd>Esc</kbd> fits all, and <kbd>Esc</kbd> closes the overlay when the whole vault is already in view |
 | <kbd>⌘F</kbd> · <kbd>⌥⌘F</kbd> | Find in the note (editor or reader) · find and replace (editor). While the bar is open, <kbd>⌘G</kbd>/<kbd>⇧⌘G</kbd> or <kbd>↩</kbd>/<kbd>⇧↩</kbd> go to the next/previous match, and <kbd>Esc</kbd> closes it |
 | <kbd>⌘↩</kbd> · <kbd>⌘E</kbd> | Read ⇄ edit, and save |
-| <kbd>⌘T</kbd> · <kbd>⌘\\</kbd> | Today’s daily note |
-| <kbd>⌥⌘[</kbd> · <kbd>⌥⌘]</kbd> | Previous / next daily note |
+| <kbd>⌘\\</kbd> | Today’s daily note |
+| <kbd>⌘[</kbd> · <kbd>⌘]</kbd> | Previous / next daily note |
 | <kbd>⇧⌘H</kbd> | Homepage |
 | <kbd>⌘D</kbd> · <kbd>⇧⌘D</kbd> | Split side by side · stacked. Layout (ratios, axis, open notes) is remembered per vault. |
 | <kbd>⌘W</kbd> | Close the focused pane (the window, when there’s one pane). Closing the last window leaves Onyx running; the Dock icon or File ▸ New Window restores it. ⌘Q quits |
 | <kbd>⌃⇥</kbd> · <kbd>⌃⇧⇥</kbd> | Next / previous pane |
-| <kbd>⌘[</kbd> · <kbd>⌘]</kbd> | Back / forward (per pane; mouse buttons and swipe too) |
+| <kbd>⌥⌘[</kbd> · <kbd>⌥⌘]</kbd> | Back / forward (per pane; mouse buttons and swipe too) |
 | <kbd>⌘⌫</kbd> | In the editor or any text field, delete from the caret to the start of the line (or the selection). After clicking in the sidebar, delete the selected file(s) to the Trash, after a confirm |
 | <kbd>⇧</kbd>/<kbd>⌘</kbd>-click | Sidebar multi-select (range / toggle); right-click to Move, Reveal, or Delete them all; Esc clears |
 | <kbd>⌘</kbd>-drag | Move the selected sidebar rows into a folder, or into the vault root (drop on the empty area). A folder can’t be moved into itself |

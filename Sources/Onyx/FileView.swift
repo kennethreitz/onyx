@@ -53,7 +53,7 @@ struct FileView: View {
 
     var header: some View {
         HStack(spacing: Space.m) {
-            if focused, ws.canGoBack { FooterButton(symbol: "chevron.left", help: "Back  ⌘[") { ws.goBack() } }
+            if focused, ws.canGoBack { FooterButton(symbol: "chevron.left", help: "Back  ⌥⌘[") { ws.goBack() } }
             Image(systemName: kind.symbol).font(.system(size: 11)).foregroundStyle(Color.faint)
             Text([kind.label, sizeText, meta].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.system(size: TypeScale.small).monospacedDigit()).foregroundStyle(Color.muted).lineLimit(1)

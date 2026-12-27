@@ -100,12 +100,12 @@ rather than invent numbers; the page itself is typeset by the reader and editor 
 | ⌘B / ⌘I | Toggle bold / italic |
 | ⌘G / ⇧⌘G | Focus graph / Atlas |
 | ⌘E, ⌘↩ | Read ⇄ edit; ⌘↩ also saves immediately |
-| ⌘T, ⌘\\ | Today's daily note (⌘D is no longer bound to it) |
+| ⌘\\ | Today's daily note (⌘T is New Tab) |
 | ⌘D / ⇧⌘D | Split side by side / stacked |
 | ⌘W | Close the focused pane; with one pane, close the window (the app stays running; Dock or File ▸ New Window restores it; ⌘Q quits) |
 | ⌃⇥ / ⌃⇧⇥ | Next / previous pane (click also focuses) |
-| ⌘[ ⌘] | Back / forward through this pane's history (also mouse buttons 4/5, swipe) |
-| ⌥⌘[ ⌥⌘] | Previous / next daily note |
+| ⌥⌘[ ⌥⌘] | Back / forward through this pane's history (also mouse buttons 4/5, swipe) |
+| ⌘[ ⌘] | Previous / next daily note |
 | ⌘⌫ | In the editor or a text field, delete to the start of the line (or the selection). In the file tree, delete the selection to the Trash, after a confirm |
 | ⌘N | New note (in the selected folder, or next to the open note). ⌘S names a still-Untitled file from its first heading |
 | ⇧⌘N | New folder |
@@ -230,10 +230,10 @@ its normal meaning there; Esc dismisses for that line.
 Each pane keeps its own history (cap 200) of places: notes and the graph view (focus or atlas).
 Opening a note pushes an entry; going somewhere new from the middle of the history drops the
 forward entries, as in a browser. Each note entry remembers its source line at the top of the view and its mode, so going back
-lands where you were reading or writing, in read or edit mode. Closing the graph (Esc, ⌘G) counts as a step back, so ⌘] reopens it.
+lands where you were reading or writing, in read or edit mode. Closing the graph (Esc, ⌘G) counts as a step back, so ⌥⌘] reopens it.
 Notes deleted since are skipped. Splitting copies the history into both panes.
 
-Triggers: ⌘[ / ⌘] (Go menu, also caught by the window's key monitor so the editor and web
+Triggers: ⌥⌘[ / ⌥⌘] (Go menu, also caught by the window's key monitor so the editor and web
 view can't claim them), mouse buttons 4/5, three-finger "swipe between pages", and a two-finger
 horizontal swipe when the system setting allows it (outside overlays). The title bar shows
 ‹ before the path and › after the title, dimmed when there's nowhere to go. The graph header has both chevrons side by side.
