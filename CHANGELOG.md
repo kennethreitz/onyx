@@ -7,10 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Added
 - Per-pane note tabs, auto-hidden when a pane has only one tab so single-tab panes stay chrome-free. Open a new tab with <kbd>⌘T</kbd> (or `+` on the tab strip), switch tabs with <kbd>⇧⌘[</kbd> / <kbd>⇧⌘]</kbd> or <kbd>⌘1</kbd>–<kbd>⌘9</kbd>, close the active tab with <kbd>⌘W</kbd> (falling back to closing the split pane, then the window), and reopen closed tabs with <kbd>⌥⇧⌘T</kbd>. Supports per-tab history and scroll position, middle-click close, drag-to-reorder, right-click tab actions, **Open in New Tab** across sidebar and outline menus, <kbd>⌘</kbd>-click / middle-click on reader wikilinks, and per-vault tab persistence ([docs](docs/navigation.md)).
 
+### Changed
+- <kbd>⌘T</kbd> opens a new tab (previously <kbd>⌥⌘T</kbd>). Today's daily note opens with <kbd>⌘\</kbd> ([docs](docs/shortcuts.md)).
+- <kbd>⌘W</kbd> closes the active tab, then the split pane, then the window, including from File ▸ Close. <kbd>⇧⌘W</kbd> closes the window.
+- <kbd>⌘[</kbd> and <kbd>⌘]</kbd> open the previous and next daily note (previously <kbd>⌥⌘[</kbd> and <kbd>⌥⌘]</kbd>). Back and Forward move to <kbd>⌥⌘[</kbd> and <kbd>⌥⌘]</kbd>; mouse buttons and trackpad swipe still go back and forward ([docs](docs/navigation.md)).
+
 ### Fixed
+- Removed the dark band above the tab strip on macOS 26 and later, so the titlebar blends cleanly into the tab strip.
 - Scrolling in Settings no longer gets captured by a graph open in the vault window behind it.
 
 ## [0.1.27] - 2026-12-27
