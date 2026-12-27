@@ -235,11 +235,16 @@ struct ReaderView: NSViewRepresentable {
             if preview, !["open", "url", "tag"].contains(type) { return }   // a preview only navigates
             switch type {
             case "open":
+                let inNewTab = (body["newTab"] as? Bool) == true
                 if let p = body["path"] as? String, !p.isEmpty, ws.snapshot?.notes[p] != nil || ws.snapshot?.attachments[p] != nil {
                     GraphPreviewController.shared.close()
-                    if let line = body["line"] as? Int { ws.openNote(p, line: line) }
-                    else { ws.openNote(p, heading: body["heading"] as? String) }
-                } else if let t = body["target"] as? String { ws.openLink(t) }
+                    if let line = body["line"] as? Int {
+                        if inNewTab { ws.openNoteInNewTab(p, line: line) } else { ws.openNote(p, line: line) }
+                    } else {
+                        let h = body["heading"] as? String
+                        if inNewTab { ws.openNoteInNewTab(p, heading: h) } else { ws.openNote(p, heading: h) }
+                    }
+                } else if let t = body["target"] as? String { ws.openLink(t, inNewTab: inNewTab) }
             case "preview":
                 if let p = body["path"] as? String, !p.isEmpty, let webView,
                    let x = body["x"] as? Double, let y = body["y"] as? Double,

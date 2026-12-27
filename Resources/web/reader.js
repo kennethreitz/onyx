@@ -1841,6 +1841,7 @@
       e.preventDefault();
       const m = { type: 'open', path: a.dataset.path || '', target: a.dataset.target || '', heading: a.dataset.heading || null };
       if (a.dataset.line) m.line = +a.dataset.line;
+      if (e.metaKey) m.newTab = true;
       post(m);
       return;
     }
@@ -1857,6 +1858,18 @@
     }
     if (href.startsWith('#')) return; // in-note jumps
     if (/^(https?|mailto|obsidian):/i.test(href)) { e.preventDefault(); post({ type: 'url', url: href }); }
+  });
+  page.addEventListener('mousedown', e => {
+    if (e.button === 1 && e.target.closest('a.internal-link')) e.preventDefault();
+  });
+  page.addEventListener('auxclick', e => {
+    if (e.button !== 1) return;
+    const a = e.target.closest('a.internal-link');
+    if (!a) return;
+    e.preventDefault();
+    const m = { type: 'open', path: a.dataset.path || '', target: a.dataset.target || '', heading: a.dataset.heading || null, newTab: true };
+    if (a.dataset.line) m.line = +a.dataset.line;
+    post(m);
   });
 })();
 

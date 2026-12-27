@@ -196,6 +196,9 @@ struct BookmarkRow: View {
     @ViewBuilder var menu: some View {
         if !item.isGroup {
             Button("Open") { ws.openBookmark(item) }
+            if item.type == "file" {
+                Button("Open in New Tab") { ws.openBookmark(item, inNewTab: true) }
+            }
         }
         Button("Remove Bookmark") { ws.removeBookmark(id: item.id) }
         if let path = item.path, item.type == "file" || item.type == "folder" {

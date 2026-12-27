@@ -64,7 +64,9 @@ extension Workspace {
             for (path, note) in snap.notes { d[path] = note.content }
         }
         for pane in panes {
-            if let p = pane.path, p.lowercased().hasSuffix(".md") { d[p] = pane.text }
+            for tab in pane.tabs {
+                if let p = tab.path, p.lowercased().hasSuffix(".md") { d[p] = tab.text }
+            }
         }
         if let p = currentPath, p.lowercased().hasSuffix(".md") { d[p] = text }
         return d

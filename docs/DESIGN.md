@@ -42,6 +42,12 @@ The page is the interface; everything else is summoned, and Esc puts it away.
   left sidebar’s Links tab (⌥⌘2).
 - **Title fade**: a paper-colored gradient sits behind the title path, so body text scrolls
   up into a soft fade instead of colliding with the path.
+- **Per-pane tabs** (`TabStripView.swift`, `TabState.swift`): each split pane (and the solo
+  page) owns its own horizontal tab strip. The strip is completely hidden while a pane has
+  one tab so the calm single-note layout stays untouched; at two or more tabs it renders a
+  28pt bar with subtle ink-wash active pills, hover close buttons, middle-click close,
+  right-click tab actions, drag-to-reorder isolated from sidebar drags, and a trailing `+`
+  button. Each tab preserves its own path, mode, back/forward history, and scroll position.
 - **Split panes**: a flat row (⌘D) or column (⇧⌘D) of up to four panes; a new split sets
   the axis for the whole group. The hairline between panes is draggable (resize cursor on
   hover, a small grip while dragging, 240pt minimum; when the window is tighter, panes

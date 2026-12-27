@@ -296,10 +296,19 @@ struct OnyxApp: App {
             }
         }
         CommandMenu("Pane") {
+            ShortcutMenus.button("newtab") { ws.newTab() }
+            ShortcutMenus.button("reopentab", disabled: ws.closedTabs.isEmpty) { ws.reopenClosedTab() }
+            ShortcutMenus.button("duplicatetab", disabled: ws.currentPath == nil) { ws.duplicateTab() }
+            ShortcutMenus.button("nexttab", disabled: !ws.focusedHasMultipleTabs) { ws.selectNextTab(1) }
+            ShortcutMenus.button("prevtab", disabled: !ws.focusedHasMultipleTabs) { ws.selectNextTab(-1) }
+            ShortcutMenus.button("closeothertabs", disabled: !ws.focusedHasMultipleTabs) { ws.closeOtherTabs() }
+            ShortcutMenus.button("closetoright", disabled: !ws.focusedHasMultipleTabs) { ws.closeTabsToRight() }
+            ShortcutMenus.button("tabtosplit", disabled: ws.currentPath == nil) { ws.openTabInSplit() }
+            Divider()
             ShortcutMenus.button("split") { ws.split(.vertical) }
             ShortcutMenus.button("splitdown") { ws.split(.horizontal) }
             ShortcutMenus.button("newpane") { ws.newNoteInPane() }
-            ShortcutMenus.button("closepane", disabled: !ws.isSplit) { ws.closePane() }
+            ShortcutMenus.button("closepane", title: ws.focusedHasMultipleTabs ? "Close Tab" : "Close Pane", disabled: !ws.isSplit && !ws.focusedHasMultipleTabs) { if !ws.closeTab() { ws.closePane() } }
             Divider()
             ShortcutMenus.button("nextpane", disabled: !ws.isSplit) { ws.focusNextPane() }
             ShortcutMenus.button("prevpane", disabled: !ws.isSplit) { ws.focusNextPane(-1) }

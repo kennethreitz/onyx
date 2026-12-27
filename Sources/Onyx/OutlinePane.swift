@@ -253,10 +253,12 @@ private struct OutlineRowView: View {
 
     @ViewBuilder var bookmarkMenu: some View {
         if row.kind == .heading, let path = row.path {
+            Button("Open in New Tab") { ws.openNoteInNewTab(path, heading: row.title) }
             Button(ws.isBookmarked(path, subpath: row.title) ? "Remove Bookmark" : "Bookmark this heading") {
                 ws.toggleBookmark(path: path, isFolder: false, subpath: row.title)
             }
         } else if row.kind == .note, let path = row.path {
+            Button("Open in New Tab") { ws.openNoteInNewTab(path) }
             Button(ws.isBookmarked(path) ? "Remove Bookmark" : "Bookmark") {
                 ws.toggleBookmark(path: path, isFolder: false)
             }

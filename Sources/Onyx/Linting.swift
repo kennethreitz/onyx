@@ -64,7 +64,7 @@ extension Workspace {
         var changes: [(String, String, String)] = [], skipped = 0
         for path in paths {
             // Never overwrite a dirty or split-pane buffer with a bulk operation.
-            if path == currentPath || panes.contains(where: { $0.path == path }) { skipped += 1; continue }
+            if path == currentPath || panes.contains(where: { $0.tabs.contains(where: { $0.path == path }) }) { skipped += 1; continue }
             let url = root.appendingPathComponent(path)
             // Reject symlinks leaving the vault, even if present in the index.
             guard url.resolvingSymlinksInPath().path.hasPrefix(root.resolvingSymlinksInPath().path + "/"),
@@ -82,7 +82,7 @@ extension Workspace {
             var done = 0, conflicts = 0
             for (path, old, new) in changes {
                 let url = root.appendingPathComponent(path)
-                guard path != self.currentPath, !self.panes.contains(where: { $0.path == path }),
+                guard path != self.currentPath, !self.panes.contains(where: { $0.tabs.contains(where: { $0.path == path }) }),
                       url.resolvingSymlinksInPath().path.hasPrefix(root.resolvingSymlinksInPath().path + "/"),
                       (try? String(contentsOf: url, encoding: .utf8)) == old else { conflicts += 1; continue }
                 if self.write(new, to: path, create: false) { done += 1 } else { conflicts += 1 }

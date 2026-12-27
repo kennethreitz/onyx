@@ -647,6 +647,7 @@ struct FileMenu: View {
         let note = isFolder ? folderNote : (path.lowercased().hasSuffix(".md") || path.isCanvasPath || path.isBasePath ? path : nil)
         if let note {
             Button("Open") { ws.openNote(note) }
+            Button("Open in New Tab") { ws.openNoteInNewTab(note) }
             Button("Open in Split") { ws.split(.vertical); ws.openNote(note) }
         }
         Button(ws.isBookmarked(path, isFolder: isFolder) ? "Remove Bookmark" : "Bookmark") {

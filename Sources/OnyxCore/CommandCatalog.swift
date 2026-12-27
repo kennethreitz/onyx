@@ -155,7 +155,15 @@ public enum CommandCatalog {
         cmd("headings", "Jump to Heading…", .navigate, [], "list.bullet.indent"),
         cmd("revealtree", "Reveal in Sidebar", .navigate, [], "sidebar.left"),
 
-        // Pane
+        // Pane & Tabs
+        cmd("newtab", "New Tab", .pane, [.command("t", option: true)], "plus.square"),
+        cmd("reopentab", "Reopen Closed Tab", .pane, [.command("t", shift: true, option: true)], "arrow.uturn.backward.square"),
+        cmd("nexttab", "Next Tab", .pane, [.command("]", shift: true)], "chevron.right.square"),
+        cmd("prevtab", "Previous Tab", .pane, [.command("[", shift: true)], "chevron.left.square"),
+        cmd("duplicatetab", "Duplicate Tab", .pane, [], "plus.square.on.square"),
+        cmd("closeothertabs", "Close Other Tabs", .pane, [], "xmark.square"),
+        cmd("closetoright", "Close Tabs to the Right", .pane, [], "xmark.square"),
+        cmd("tabtosplit", "Open Tab in Split", .pane, [], "rectangle.split.2x1"),
         cmd("split", "Split Side by Side", .pane, [.command("d")], "rectangle.split.2x1"),
         cmd("splitdown", "Split Stacked", .pane, [.command("d", shift: true)], "rectangle.split.1x2"),
         cmd("closepane", "Close Pane", .pane, [.command("w")], "xmark.square"),
