@@ -115,10 +115,16 @@ struct RootView: View {
             .frame(maxWidth: .infinity)
             .frame(height: 28)
             .background(alignment: .top) {
-                // body text scrolls up under a soft paper fade instead of colliding with the path
-                LinearGradient(stops: [.init(color: Color.paper, location: 0), .init(color: Color.paper, location: 0.55), .init(color: Color.paper.opacity(0), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: ReadingChrome.titleFade).allowsHitTesting(false)
+                if ws.hasTopTabStrip {
+                    // Tab strip sits directly below the 28pt titlebar with its own hairline;
+                    // avoid overhanging the 46pt fade gradient over the tabs.
+                    Color.paper.frame(height: 28).allowsHitTesting(false)
+                } else {
+                    // body text scrolls up under a soft paper fade instead of colliding with the path
+                    LinearGradient(stops: [.init(color: Color.paper, location: 0), .init(color: Color.paper, location: 0.55), .init(color: Color.paper.opacity(0), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: ReadingChrome.titleFade).allowsHitTesting(false)
+                }
             }
             Spacer().allowsHitTesting(false)
         }
@@ -625,7 +631,8 @@ struct RootView: View {
             // Overlays (command palette, quick switcher, the graph shown inside a pane) don't change this:
             // while split, ⌘W still closes the focused pane rather than the whole window.
             if KeyChord.matches(e, command: "closepane") {
-                switch CloseShortcut.action(isVaultWindow: e.window != nil && e.window === MainWindow.current, isSplit: ws.isSplit, hasMultipleTabs: ws.focusedHasMultipleTabs) {
+                let isVault = e.window.map { $0 === MainWindow.current || MainWindow.isVaultWindow($0) } ?? false
+                switch CloseShortcut.action(isVaultWindow: isVault, isSplit: ws.isSplit, hasMultipleTabs: ws.focusedHasMultipleTabs) {
                 case .closeTab:
                     if ws.overlay != .none, ws.overlay != .graph { ws.show(.none) }
                     ws.closeTab(); return nil
@@ -867,6 +874,7 @@ struct WindowConfigurator: NSViewRepresentable {
         w.identifier = MainWindow.identifier
         MainWindow.current = w
         w.titlebarAppearsTransparent = true
+        w.titlebarSeparatorStyle = .none
         w.titleVisibility = .hidden
         w.styleMask.insert(.fullSizeContentView)
         w.isMovableByWindowBackground = false

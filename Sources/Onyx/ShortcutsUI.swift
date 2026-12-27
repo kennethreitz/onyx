@@ -74,7 +74,7 @@ enum ShortcutMenus {
         }
         // Close Pane keeps ⌘W off the menu item so a single pane still closes the window.
         if id == "closepane", chords.count == 1, chords.first == .command("w") {
-            Button("Close Pane  (⌘W)", action: run).disabled(disabled)
+            Button("\(title)  (⌘W)", action: run).disabled(disabled)
         } else {
             // ⌘⌫ / ⌥⌫ stay with the focused text view. The file tree handles ⌘⌫ itself.
             let menu = chords.filter { !$0.yieldsToTextInput }

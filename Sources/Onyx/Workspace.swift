@@ -2435,6 +2435,15 @@ extension Workspace {
         return currentPath != nil ? 1 : 0
     }
     var focusedHasMultipleTabs: Bool { TabStrip.shouldShowTabBar(tabCount: focusedTabCount) }
+    /// True when any pane touching the top titlebar currently displays a tab strip.
+    var hasTopTabStrip: Bool {
+        guard !focusMode else { return false }
+        if !isSplit { return focusedHasMultipleTabs }
+        if splitAxis == .horizontal {
+            return panes.first.map { TabStrip.shouldShowTabBar(tabCount: $0.tabs.count) } ?? false
+        }
+        return panes.contains { TabStrip.shouldShowTabBar(tabCount: $0.tabs.count) }
+    }
 
     func ensurePrimaryPane() {
         if panes.isEmpty {

@@ -248,7 +248,29 @@ struct OnyxApp: App {
             ShortcutMenus.button("switcher") { ws.show(.switcher) }
             ShortcutMenus.button("palette") { ws.show(.palette) }
         }
-        CommandGroup(after: .saveItem) {
+        CommandGroup(replacing: .saveItem) {
+            Button(ws.focusedHasMultipleTabs ? "Close Tab" : (ws.isSplit ? "Close Pane" : "Close")) {
+                if let w = NSApp.keyWindow, w === MainWindow.current || MainWindow.isVaultWindow(w) {
+                    switch CloseShortcut.action(isVaultWindow: true, isSplit: ws.isSplit, hasMultipleTabs: ws.focusedHasMultipleTabs) {
+                    case .closeTab:
+                        if ws.overlay != .none, ws.overlay != .graph { ws.show(.none) }
+                        ws.closeTab()
+                    case .closePane:
+                        if ws.overlay != .none, ws.overlay != .graph { ws.show(.none) }
+                        ws.closePane()
+                    case .fallThrough:
+                        w.performClose(nil)
+                    }
+                } else {
+                    NSApp.keyWindow?.performClose(nil)
+                }
+            }
+            .keyboardShortcut("w", modifiers: .command)
+            Button("Close Window") {
+                NSApp.keyWindow?.performClose(nil)
+            }
+            .keyboardShortcut("w", modifiers: [.command, .shift])
+            Divider()
             ShortcutMenus.button("save") { ws.lintOnSave(); ws.flushSave() }
             Divider()
             // Delete is disabled while a palette is open; ⌘⌫ is also kept off the menu item so the editor and text fields can use it.

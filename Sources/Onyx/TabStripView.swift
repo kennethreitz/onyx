@@ -48,6 +48,8 @@ struct TabStripView: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                         }
+                        .scrollContentBackground(.hidden)
+                        .hideTabScrollEdgeEffect()
                         .onChange(of: pane.activeTabID) { _, newID in
                             if let newID {
                                 withAnimation(Motion.quick) {
@@ -237,6 +239,18 @@ private struct MiddleClickCatcher: NSViewRepresentable {
 
         deinit {
             if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+    }
+}
+
+private extension View {
+    /// Disable macOS 26+ automatic ScrollView edge-effect backdrop so no dark band
+    /// appears above the tab strip under the hidden titlebar.
+    @ViewBuilder func hideTabScrollEdgeEffect() -> some View {
+        if #available(macOS 26.0, *) {
+            self.scrollEdgeEffectHidden(true, for: .all)
+        } else {
+            self
         }
     }
 }
