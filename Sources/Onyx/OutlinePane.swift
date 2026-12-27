@@ -210,6 +210,14 @@ private struct OutlineRowView: View {
         }
     }
 
+    private var title: some View {
+        Text(row.title)
+            .font(titleFont)
+            .foregroundStyle(titleColor)
+            .lineLimit(2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     var body: some View {
         HStack(spacing: 4) {
             if row.expandable {
@@ -225,11 +233,12 @@ private struct OutlineRowView: View {
             } else {
                 Spacer().frame(width: 12)
             }
-            Text(row.title)
-                .font(titleFont)
-                .foregroundStyle(titleColor)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if row.kind == .note, let path = row.path {
+                title
+                    .vaultPathDraggable(ws: ws, path: path, onCommandClick: onOpen)
+            } else {
+                title
+            }
         }
         .padding(.leading, 8 + CGFloat(row.depth) * 12)
         .padding(.trailing, 10)

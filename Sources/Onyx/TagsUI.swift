@@ -432,6 +432,7 @@ struct TagNotesSection: View {
                             .contentShape(Rectangle())
                             .onHover { hover = $0 ? n.path : (hover == n.path ? nil : hover) }
                             .onTapGesture { ws.openNote(n.path) }
+                            .vaultPathDraggable(ws: ws, path: n.path) { ws.openNote(n.path) }
                             .help(n.path)
                         }
                     }.padding(.bottom, 6).thinScrollers()

@@ -101,6 +101,7 @@ struct PartRow: View {
         .contextMenu { FileMenu(ws: ws, path: path) }
         .onHover { hover = $0 }
         .onTapGesture { GraphPreviewController.shared.close(); ws.openNote(path) }
+        .vaultPathDraggable(ws: ws, path: path) { GraphPreviewController.shared.close(); ws.openNote(path) }
         .help((path as NSString).deletingLastPathComponent)
     }
 }

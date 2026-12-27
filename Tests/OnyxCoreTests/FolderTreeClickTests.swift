@@ -117,3 +117,39 @@ final class TreePointerSessionTests: XCTestCase {
         XCTAssertEqual(d.mouseUp(), .none)
     }
 }
+
+final class SidebarPointerRegressionTests: XCTestCase {
+    func testDeferredPlainClickStillFiresWithoutStartingDrag() {
+        var s = TreePointerSession()
+        XCTAssertEqual(s.mouseDown(deferClick: true, canDrag: false), .deferClick)
+        XCTAssertEqual(s.mouseDragged(distanceSquared: 100), .none)
+        XCTAssertEqual(s.mouseUp(), .clickNow)
+        XCTAssertEqual(s.mouseUp(), .none)
+    }
+
+    func testCancelledCommandDragResetsAndNextGestureWorks() {
+        var s = TreePointerSession()
+        XCTAssertEqual(s.mouseDown(command: true, canDrag: true), .deferClick)
+        XCTAssertEqual(s.mouseDragged(distanceSquared: 16), .startDrag)
+        XCTAssertEqual(s.mouseDragged(distanceSquared: 100), .none)
+        s.cancel()
+        XCTAssertEqual(s.mouseUp(), .none)
+        XCTAssertEqual(s.mouseDown(command: true, canDrag: true), .deferClick)
+        XCTAssertEqual(s.mouseUp(), .clickNow)
+    }
+
+    func testNewPressReplacesAnInterruptedPress() {
+        var s = TreePointerSession()
+        _ = s.mouseDown(command: true, canDrag: true)
+        _ = s.mouseDragged(distanceSquared: 25)
+        XCTAssertEqual(s.mouseDown(command: false, canDrag: true), .clickNow)
+        XCTAssertEqual(s.mouseDragged(distanceSquared: 100), .none)
+        XCTAssertEqual(s.mouseUp(), .none)
+    }
+
+    func testThresholdUsesDistanceInEitherDirection() {
+        let start = CGPoint(x: 100, y: 100)
+        XCTAssertLessThan(TreePointerSession.distanceSquared(from: start, to: CGPoint(x: 97, y: 100)), TreePointerSession.dragThresholdSquared)
+        XCTAssertEqual(TreePointerSession.distanceSquared(from: start, to: CGPoint(x: 100, y: 96)), TreePointerSession.dragThresholdSquared)
+    }
+}

@@ -853,6 +853,7 @@ final class Workspace {
     var dropTarget: String? = nil
     var dropForbidden = false
     @ObservationIgnored private var dropExpandTask: Task<Void, Never>?
+    @ObservationIgnored private var dropExitGeneration = 0
 
 
     /// True if this path is selected, or it's the folder note of a selected folder
@@ -1180,20 +1181,24 @@ final class Workspace {
     @discardableResult
     func treeDragHover(on path: String, isFolder: Bool) -> Bool {
         guard !draggingPaths.isEmpty else { return false }
+        dropExitGeneration += 1
         let dest = TreeMove.destination(droppingOn: path, targetIsFolder: isFolder)
         switch treeMoveVerdict(toFolder: dest) {
         case .refuse, .collision:
-            dropForbidden = true
+            if !dropForbidden { dropForbidden = true }
             setDropTarget(dest, expand: false)
             return false
         case .none, .move:
-            dropForbidden = false
+            if dropForbidden { dropForbidden = false }
             setDropTarget(dest, expand: true)
             return true
         }
     }
 
     func performTreeDrop(on path: String, isFolder: Bool) {
+        defer { endTreeDrag() }
+        guard !draggingPaths.isEmpty else { return }
+        if SidebarDrag.isActive && !SidebarDrag.accepts(self) { return }
         let dest = TreeMove.destination(droppingOn: path, targetIsFolder: isFolder)
         switch treeMoveVerdict(toFolder: dest) {
         case .none:
@@ -1203,15 +1208,36 @@ final class Workspace {
         case .move(let sources):
             move(sources, toFolder: dest)
         }
-        endTreeDrag()
+    }
+
+    func clearTreeDropTarget() {
+        dropExitGeneration += 1
+        dropExpandTask?.cancel()
+        dropExpandTask = nil
+        if dropTarget != nil { dropTarget = nil }
+        if dropForbidden { dropForbidden = false }
+    }
+
+    /// Clear a highlight when the pointer leaves a row. Deferring one turn lets
+    /// the next row in the same folder take over without flickering or restarting
+    /// the folder's expansion timer.
+    func clearTreeDropTarget(leaving path: String, isFolder: Bool) {
+        let dest = TreeMove.destination(droppingOn: path, targetIsFolder: isFolder)
+        dropExitGeneration += 1
+        let generation = dropExitGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.dropExitGeneration == generation, self.dropTarget == dest else { return }
+            self.clearTreeDropTarget()
+        }
     }
 
     func endTreeDrag() {
+        dropExitGeneration += 1
         dropExpandTask?.cancel()
         dropExpandTask = nil
-        draggingPaths = []
-        dropTarget = nil
-        dropForbidden = false
+        if !draggingPaths.isEmpty { draggingPaths = [] }
+        if dropTarget != nil { dropTarget = nil }
+        if dropForbidden { dropForbidden = false }
         TreeClickCatcher.Catcher.moving = false
     }
 
@@ -1230,7 +1256,11 @@ final class Workspace {
 
     private func setDropTarget(_ folder: String?, expand: Bool) {
         let changed = dropTarget != folder
-        dropTarget = folder
+        if changed {
+            dropExpandTask?.cancel()
+            dropExpandTask = nil
+            dropTarget = folder
+        }
         guard expand, changed, let f = folder, !f.isEmpty, !expanded.contains(f) else { return }
         dropExpandTask?.cancel()
         dropExpandTask = Task { @MainActor in

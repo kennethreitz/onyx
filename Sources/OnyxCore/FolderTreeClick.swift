@@ -64,45 +64,40 @@ public struct TreePointerSession: Equatable, Sendable {
     public enum Drag: Equatable, Sendable { case startDrag, none }
     public enum Up: Equatable, Sendable { case clickNow, none }
 
-    /// Squared distance, in view points, that counts as a drag (4pt).
+    /// Squared distance, in window points, that counts as a drag (4pt).
     public static let dragThresholdSquared: Double = 16
 
     private var armed = false
     private var clickFired = false
     private var dragging = false
+    private var deferredClick = false
 
     public init() {}
 
     public mutating func mouseDown(command: Bool, canDrag: Bool) -> Down {
-        // File-tree rows only start a drag when ⌘ is held. Bookmark reorder
-        // still uses `mouseDown(deferClick:canDrag:)` directly, which can arm
-        // a plain drag.
         mouseDown(deferClick: command && canDrag, canDrag: command && canDrag)
     }
 
-    /// `deferClick` waits for mouse-up so a follow-through drag can start
-    /// without also firing the click (bookmark rows, or a file-tree ⌘-click).
+    /// A deferred click and an enabled drag are separate: a plain bookmark click
+    /// still fires on mouse-up, but cannot start a drag without ⌘.
     public mutating func mouseDown(deferClick: Bool, canDrag: Bool) -> Down {
         dragging = false
-        if deferClick {
-            armed = true
-            clickFired = false
-            return .deferClick
-        }
-        clickFired = true
         armed = canDrag
-        return .clickNow
+        deferredClick = deferClick
+        clickFired = !deferClick
+        return deferClick ? .deferClick : .clickNow
     }
 
     public mutating func mouseDragged(distanceSquared: Double) -> Drag {
         guard armed, !dragging, distanceSquared >= Self.dragThresholdSquared else { return .none }
         dragging = true
         armed = false
+        deferredClick = false
         return .startDrag
     }
 
     public mutating func mouseUp() -> Up {
-        let fire = armed && !dragging && !clickFired
+        let fire = deferredClick && !dragging && !clickFired
         reset()
         return fire ? .clickNow : .none
     }
@@ -113,5 +108,11 @@ public struct TreePointerSession: Equatable, Sendable {
         armed = false
         clickFired = false
         dragging = false
+        deferredClick = false
+    }
+
+    public static func distanceSquared(from start: CGPoint, to end: CGPoint) -> Double {
+        let dx = Double(end.x - start.x), dy = Double(end.y - start.y)
+        return dx * dx + dy * dy
     }
 }

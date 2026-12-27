@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Sidebar note dragging now consistently requires ⌘, including bookmark reordering. ⌘-drags work across the file tree, Search, Recent, Links, Tags, Bookmarks, and Outline, and hovering over the Files or Bookmarks tab during a drag opens that panel.
 - Closing Review CriticMarkup no longer flashes the system focus ring.
 - CriticMarkup containing inline code now appears in the editor and review list; the reader also renders proposals across Markdown blocks and overlapping formatting, and preserves their original source for Accept and Reject.
 

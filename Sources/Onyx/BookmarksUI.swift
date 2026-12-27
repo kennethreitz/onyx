@@ -270,7 +270,7 @@ struct BookmarksEmptyDrop: View {
 /// AppKit click, reorder, and drop target for Bookmarks rows. SwiftUI's
 /// `.draggable` was swallowing taps, and leftover drag-pasteboard types on the
 /// drop overlay could steal a click after a previous drag. A row click is
-/// deferred until mouse-up; a drag to reorder starts only after 4pt of movement.
+/// deferred until mouse-up; a ⌘-drag to reorder or move starts only after 4pt of movement.
 /// File-tree, Finder, search, and backlinks drops still pin a note here.
 struct BookmarksDropCatcher: NSViewRepresentable {
     var ws: Workspace
@@ -305,7 +305,7 @@ struct BookmarksDropCatcher: NSViewRepresentable {
         var onArmed: ((Bool) -> Void)?
         private var pointer = TreePointerSession()
         private var pendingClick: NSEvent?
-        private var pendingPoint: NSPoint = .zero
+        private var pendingID: UUID?
         private var armed = false {
             didSet { if armed != oldValue { onArmed?(armed) } }
         }
@@ -322,9 +322,15 @@ struct BookmarksDropCatcher: NSViewRepresentable {
 
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+        override var mouseDownCanMoveWindow: Bool { false }
+
         override func hitTest(_ point: NSPoint) -> NSView? {
-            guard bounds.contains(point) else { return nil }
+            guard containsSidebarPoint(point) else { return nil }
             let e = NSApp.currentEvent
+            let pb = NSPasteboard(name: .drag)
+            let live = SidebarDrag.isActive
+                ? SidebarDrag.accepts(ws)
+                : (Self.hasDrop(pb) && !SidebarDrag.isFinishedDrag(pb))
             let claims = BookmarkPointerHit.claimsHit(
                 isRow: onClick != nil,
                 isLeftMouseDown: e?.type == .leftMouseDown,
@@ -332,68 +338,94 @@ struct BookmarksDropCatcher: NSViewRepresentable {
                 isControlClick: e?.modifierFlags.contains(.control) == true,
                 mouseButtonHeld: NSEvent.pressedMouseButtons & 1 != 0,
                 eventIsDrag: e?.type == .leftMouseDragged,
-                pasteboardHasDrop: Self.hasDrop(NSPasteboard(name: .drag))
+                pasteboardHasDrop: live
             )
             return claims ? self : nil
         }
 
         override func mouseDown(with event: NSEvent) {
+            if SidebarDrag.isActive { SidebarDrag.finish(cancelled: true) }
+            pointer.cancel()
+            pendingClick = nil
             if event.modifierFlags.contains(.control) {
-                pointer.cancel()
-                pendingClick = nil
                 nextResponder?.mouseDown(with: event)
                 return
             }
             guard onClick != nil else { return }
-            let loc = convert(event.locationInWindow, from: nil)
-            switch pointer.mouseDown(deferClick: true, canDrag: itemID != nil) {
-            case .deferClick, .clickNow:
-                pendingClick = event
-                pendingPoint = loc
-            }
+            // Bookmark clicks fire on release. Only ⌘ arms a drag.
+            _ = pointer.mouseDown(deferClick: true, canDrag: itemID != nil && SidebarDrag.isCommand(event.modifierFlags))
+            pendingClick = event
+            pendingID = itemID
         }
 
         override func mouseDragged(with event: NSEvent) {
             guard let start = pendingClick, let id = itemID else { return }
-            let loc = convert(event.locationInWindow, from: nil)
-            let dx = loc.x - pendingPoint.x, dy = loc.y - pendingPoint.y
-            guard pointer.mouseDragged(distanceSquared: Double(dx * dx + dy * dy)) == .startDrag else { return }
+            guard pendingID == id else {
+                pointer.cancel()
+                pendingClick = nil
+                return
+            }
+            let distance = TreePointerSession.distanceSquared(from: start.locationInWindow, to: event.locationInWindow)
+            guard pointer.mouseDragged(distanceSquared: distance) == .startDrag else { return }
             pendingClick = nil
-            beginReorderDrag(id: id, event: start)
+            guard SidebarDrag.isCommand(start.modifierFlags) else { pointer.cancel(); return }
+            beginReorderDrag(id: id, event: event)
         }
 
         override func mouseUp(with event: NSEvent) {
             let fire = pointer.mouseUp() == .clickNow
-            if fire, let start = pendingClick {
+            let start = pendingClick
+            pendingClick = nil
+            if fire, let start {
+                // A plain press that moved away from the row is not a click.
+                if !SidebarDrag.isCommand(start.modifierFlags),
+                   TreePointerSession.distanceSquared(from: start.locationInWindow, to: event.locationInWindow) >= TreePointerSession.dragThresholdSquared,
+                   !bounds.contains(convert(event.locationInWindow, from: nil)) {
+                    return
+                }
                 onClick?(start.modifierFlags)
             }
-            pendingClick = nil
         }
 
         override func rightMouseDown(with event: NSEvent) { nextResponder?.rightMouseDown(with: event) }
 
-        private func beginReorderDrag(id: UUID, event: NSEvent) {
-            let pb = NSPasteboardItem()
-            pb.setString(id.uuidString, forType: .onyxBookmarkID)
-            let item = NSDraggingItem(pasteboardWriter: pb)
-            let title = dragTitle ?? "Bookmark"
-            let img = Self.previewImage(title: title)
-            let size = img.size
-            let loc = convert(event.locationInWindow, from: nil)
-            item.draggingFrame = NSRect(x: loc.x - 16, y: loc.y - size.height / 2, width: size.width, height: size.height)
-            item.imageComponentsProvider = {
-                let c = NSDraggingImageComponent(key: .icon)
-                c.contents = img
-                c.frame = NSRect(origin: .zero, size: size)
-                return [c]
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil {
+                pointer.cancel()
+                pendingClick = nil
+                armed = false
             }
-            beginDraggingSession(with: [item], event: event, source: self)
+            super.viewWillMove(toWindow: newWindow)
         }
 
-        func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .move }
+        private func beginReorderDrag(id: UUID, event: NSEvent) {
+            guard let ws, let bookmark = ws.bookmarkStore.item(id: id) else { pointer.cancel(); return }
+            var paths: [String] = []
+            if let root = ws.root, let path = bookmark.path, !path.isEmpty,
+               bookmark.type == "file" || bookmark.type == "folder",
+               ws.renamingPath == nil,
+               FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path) {
+                paths = [path]
+            }
+            let img = Self.previewImage(title: dragTitle ?? "Bookmark")
+            let loc = convert(event.locationInWindow, from: nil)
+            let root = ws.root
+            let items = SidebarDrag.items(paths: paths, urlForPath: { root?.appendingPathComponent($0) }, image: img, at: loc, bookmarkID: id)
+            if !paths.isEmpty { ws.beginTreeDrag(paths) }
+            SidebarDrag.start(from: self, items: items, event: event, source: self, workspace: ws) { [weak self, weak ws] in
+                self?.pointer.cancel()
+                self?.pendingClick = nil
+                self?.armed = false
+                ws?.endTreeDrag()
+            }
+        }
+
+        func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+            SidebarDrag.operations(for: context)
+        }
+        func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
         func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-            pointer.cancel()
-            pendingClick = nil
+            SidebarDrag.finish(source: self, cancelled: operation.isEmpty)
         }
 
         override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { hover(sender) }
@@ -402,7 +434,7 @@ struct BookmarksDropCatcher: NSViewRepresentable {
         override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { canDrop(sender) }
         override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
             armed = false
-            guard let ws else { return false }
+            guard let ws, acceptsSource(sender) else { return false }
             let pb = sender.draggingPasteboard
             if let id = Self.bookmarkID(from: pb) {
                 guard id != itemID else { return false }
@@ -416,19 +448,34 @@ struct BookmarksDropCatcher: NSViewRepresentable {
         override func draggingEnded(_ sender: NSDraggingInfo) { armed = false }
 
         private func hover(_ sender: NSDraggingInfo) -> NSDragOperation {
+            guard acceptsSource(sender) else { armed = false; return [] }
+            let mask = sender.draggingSourceOperationMask
             if let id = Self.bookmarkID(from: sender.draggingPasteboard) {
-                let ok = id != itemID
-                armed = ok
-                return ok ? .move : []
+                let op = id != itemID ? SidebarDrag.preferredOperation(mask, [.move, .generic, .copy]) : []
+                armed = !op.isEmpty
+                return op
             }
             let ok = !(items(from: sender.draggingPasteboard)?.isEmpty ?? true)
-            armed = ok
-            return ok ? .copy : []
+            // Pinning doesn't move the file. Accept .move as well so a source
+            // that only offers moving can still pin a note here.
+            let op = ok ? SidebarDrag.preferredOperation(mask, [.copy, .link, .generic, .move]) : []
+            armed = !op.isEmpty
+            return op
         }
 
         private func canDrop(_ sender: NSDraggingInfo) -> Bool {
+            guard acceptsSource(sender) else { return false }
             if let id = Self.bookmarkID(from: sender.draggingPasteboard) { return id != itemID }
             return !(items(from: sender.draggingPasteboard)?.isEmpty ?? true)
+        }
+
+        private func acceptsSource(_ sender: NSDraggingInfo) -> Bool {
+            let pb = sender.draggingPasteboard
+            let internalPayload = pb.availableType(from: [.onyxTreePaths, .onyxVaultPaths, .onyxBookmarkID]) != nil
+            if internalPayload || sender.draggingSource != nil {
+                return SidebarDrag.accepts(sender, workspace: ws)
+            }
+            return true
         }
 
         private func items(from pb: NSPasteboard) -> [(path: String, isFolder: Bool)]? {
