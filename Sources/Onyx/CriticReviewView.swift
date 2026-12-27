@@ -22,6 +22,9 @@ struct CriticReviewView: View {
         .frame(width: 560)
         .panelChrome(floating: true)
         .focusable()
+        // Keep keyboard navigation without drawing the system focus ring, which
+        // otherwise remains visible while the overlay animates out.
+        .focusEffectDisabled()
         .focused($focused)
         .onAppear {
             focused = true

@@ -73,42 +73,35 @@ public enum CriticMarkup {
         } else {
             inlineCode = []
         }
-        let skip = code + comments + inlineCode
-        func skipped(_ r: NSRange) -> Bool {
-            skip.contains { NSIntersectionRange($0, r).length > 0 }
-        }
+        let protected = Protected(code + comments + inlineCode)
 
         var out: [CriticSpan] = []
         var i = fm.bodyOffset
         while i < n - 3 {
+            if let end = protected.end(containing: i) { i = max(i + 1, end); continue }
             guard u[i] == 0x7B /* { */ else { i += 1; continue }
-            guard let open = opener(u, at: i) else { i += 1; continue }
+            guard let open = opener(u, at: i), !escaped(u, at: i) else { i += 1; continue }
             let innerStart = i + 3
-            guard let closeAt = findClose(u, from: innerStart, c0: open.c0, c1: open.c1, c2: open.c2) else { i += 1; continue }
-            let innerLen = closeAt - innerStart
-            let fullLen = (closeAt + 3) - i
-            let full = NSRange(location: i, length: fullLen)
-            if skipped(full) { i += 1; continue }
+            guard let match = findClose(u, from: innerStart, open: open, protected: protected) else { i += 1; continue }
+            let closeAt = match.close
+            let full = NSRange(location: i, length: (closeAt + 3) - i)
 
-            let inner = ns.substring(with: NSRange(location: innerStart, length: innerLen))
             var span: CriticSpan
             switch open.kind {
             case .substitution:
-                if let arrow = inner.range(of: "~>") {
-                    let old = String(inner[..<arrow.lowerBound])
-                    let new = String(inner[arrow.upperBound...])
-                    span = CriticSpan(kind: .substitution, range: full, commentRange: nil, content: "", original: old, replacement: new)
-                } else {
-                    i += 1; continue
-                }
+                guard let arrow = match.arrow else { i += 1; continue }
+                let old = ns.substring(with: NSRange(location: innerStart, length: arrow - innerStart))
+                let new = ns.substring(with: NSRange(location: arrow + 2, length: closeAt - arrow - 2))
+                span = CriticSpan(kind: .substitution, range: full, commentRange: nil, content: "", original: old, replacement: new)
             case .addition, .deletion, .highlight, .comment:
+                let inner = ns.substring(with: NSRange(location: innerStart, length: closeAt - innerStart))
                 span = CriticSpan(kind: open.kind, range: full, commentRange: nil, content: inner, original: nil, replacement: nil)
             }
 
             // A comment may cling to the span just closed (highlights especially).
             if open.kind != .comment {
                 let after = NSMaxRange(full)
-                if after + 4 < n, let cling = parseComment(u, ns: ns, at: after), !skipped(cling.range) {
+                if after + 4 < n, let cling = parseComment(u, ns: ns, at: after, protected: protected) {
                     span.commentRange = cling.range
                     i = NSMaxRange(cling.range)
                 } else {
@@ -211,21 +204,88 @@ public enum CriticMarkup {
         return nil
     }
 
-    @inline(__always)
-    private static func findClose(_ u: [UInt16], from start: Int, c0: UInt16, c1: UInt16, c2: UInt16) -> Int? {
-        let limit = u.count - 3
+    /// Code and Obsidian comments are literal. A CriticMarkup span may contain them,
+    /// but neither of its own delimiters may be inside them.
+    private struct Protected {
+        var ranges: [NSRange] = []
+
+        init(_ input: [NSRange]) {
+            for r in input.filter({ $0.length > 0 }).sorted(by: { $0.location < $1.location }) {
+                if let last = ranges.last, r.location <= NSMaxRange(last) {
+                    ranges[ranges.count - 1].length = max(NSMaxRange(last), NSMaxRange(r)) - last.location
+                } else {
+                    ranges.append(r)
+                }
+            }
+        }
+
+        func end(containing i: Int) -> Int? {
+            var lo = 0, hi = ranges.count
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if NSMaxRange(ranges[mid]) <= i { lo = mid + 1 } else { hi = mid }
+            }
+            guard lo < ranges.count, ranges[lo].location <= i else { return nil }
+            return NSMaxRange(ranges[lo])
+        }
+    }
+
+    private static func escaped(_ u: [UInt16], at i: Int) -> Bool {
+        var j = i
+        while j > 0 && u[j - 1] == 0x5C { j -= 1 }
+        return (i - j) % 2 == 1
+    }
+
+    private static func closer(_ u: [UInt16], at j: Int) -> CriticKind? {
+        guard j + 2 < u.count, u[j + 2] == 0x7D else { return nil }
+        switch (u[j], u[j + 1]) {
+        case (0x2B, 0x2B): return .addition
+        case (0x2D, 0x2D): return .deletion
+        case (0x7E, 0x7E): return .substitution
+        case (0x3D, 0x3D): return .highlight
+        case (0x3C, 0x3C): return .comment
+        default: return nil
+        }
+    }
+
+    /// Find a matching close without letting a malformed mark swallow a later valid one.
+    private static func findClose(_ u: [UInt16], from start: Int, open: Open, protected: Protected) -> (close: Int, arrow: Int?)? {
+        var stack = [open.kind]
+        var arrow: Int?
         var j = start
-        while j <= limit {
-            if u[j] == c0 && u[j + 1] == c1 && u[j + 2] == c2 { return j }
+        while j + 1 < u.count {
+            if let end = protected.end(containing: j) { j = end; continue }
+            if j + 2 < u.count {
+                if u[j] == 0x7B, let nested = opener(u, at: j), !escaped(u, at: j) {
+                    stack.append(nested.kind)
+                    j += 3
+                    continue
+                }
+                if let close = closer(u, at: j) {
+                    guard stack.last == close else { return nil }
+                    stack.removeLast()
+                    if stack.isEmpty { return (j, arrow) }
+                    j += 3
+                    continue
+                }
+            }
+            if open.kind == .substitution, stack.count == 1, arrow == nil,
+               u[j] == 0x7E, u[j + 1] == 0x3E {
+                arrow = j
+                j += 2
+                continue
+            }
             j += 1
         }
         return nil
     }
 
-    private static func parseComment(_ u: [UInt16], ns: NSString, at i: Int) -> CriticSpan? {
-        guard u[i] == 0x7B, let open = opener(u, at: i), open.kind == .comment else { return nil }
+    private static func parseComment(_ u: [UInt16], ns: NSString, at i: Int, protected: Protected) -> CriticSpan? {
+        guard u[i] == 0x7B, let open = opener(u, at: i), open.kind == .comment,
+              protected.end(containing: i) == nil else { return nil }
         let innerStart = i + 3
-        guard let closeAt = findClose(u, from: innerStart, c0: open.c0, c1: open.c1, c2: open.c2) else { return nil }
+        guard let match = findClose(u, from: innerStart, open: open, protected: protected) else { return nil }
+        let closeAt = match.close
         let full = NSRange(location: i, length: (closeAt + 3) - i)
         let inner = ns.substring(with: NSRange(location: innerStart, length: closeAt - innerStart))
         return CriticSpan(kind: .comment, range: full, commentRange: nil, content: inner, original: nil, replacement: nil)

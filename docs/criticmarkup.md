@@ -29,6 +29,8 @@ Print and hover-card previews show the markup without the buttons.
 The Format menu and the command palette offer Suggest Addition, Suggest Deletion, Suggest Substitution, Mark for Review, and Add Review Comment. They wrap the selection (or insert an empty pair). Markers stay faint; the content takes the wash.
 
 Fenced code, inline code, `%%comments%%`, and frontmatter are left alone.
+A proposal can itself contain inline code, links, or several Markdown blocks.
+Mismatched delimiters, such as `{~~old~>new++}`, remain literal and do not consume the proposals that follow.
 
 ## With agents
 

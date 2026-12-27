@@ -117,7 +117,7 @@
         if (!tightInside(src, close, false, display)) { i += delim; continue; }
         // A closing $ followed by a digit is currency ($20), not math.
         if (!display && /\d/.test(src[close + delim] || '')) { i += 1; continue; }
-        hits.push({ start: i, end: close + delim, display, tex: src.slice(after, close) });
+        hits.push({ start: i, end: close + delim, display, tex: src.slice(after, close), source: src.slice(i, close + delim) });
         i = close + delim;
         continue;
       }

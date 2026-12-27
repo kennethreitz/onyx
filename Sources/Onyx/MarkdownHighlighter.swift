@@ -92,7 +92,11 @@ struct MarkdownHighlighter {
         let body = NSRange(location: fm.bodyOffset, length: ns.length - fm.bodyOffset)
         let footnotes = Self.footnote.matches(in: s, range: body).map(\.range).filter { !skip($0) }
         let big = ns.length >= Self.partialMinLength
-        let shape = Shape(body: fm.bodyOffset, spans: big ? codeBlocks + comments + footnotes + Self.fieldExclusions.matches(in: s, range: full).map(\.range) : [])
+        let criticSpans = CriticMarkup.find(s, frontmatter: fm, codeRanges: codeBlocks, comments: comments)
+        let multilineCritic = big ? criticSpans.map(\.fullRange).filter {
+            ns.range(of: "\n", options: [], range: $0).location != NSNotFound
+        } : []
+        let shape = Shape(body: fm.bodyOffset, spans: big ? codeBlocks + comments + footnotes + multilineCritic + Self.fieldExclusions.matches(in: s, range: full).map(\.range) : [])
         var region = full
         if let e = edit, let previous, big, e.range.location > fm.bodyOffset,
            NSMaxRange(e.range) <= ns.length, previous.shifted(by: e) == shape {
@@ -210,7 +214,7 @@ struct MarkdownHighlighter {
             }
         }
         // CriticMarkup: proposed edits. Markers faint; content washed (add / del / sub / mark / note).
-        for span in CriticMarkup.find(s, frontmatter: fm, codeRanges: codeBlocks, comments: comments) {
+        for span in criticSpans {
             guard let r = clip(span.fullRange) else { continue }
             let mark = NSIntersectionRange(span.range, r)
             if mark.length > 0 {
@@ -245,7 +249,35 @@ struct MarkdownHighlighter {
             ts.addAttributes(faint, range: m.range)
             ts.addAttributes([.backgroundColor: NSColor(hex: hex, alpha: 0.55), .foregroundColor: Theme.ink], range: m.range(at: 2))
         }
-        each(Self.code) { m in ts.addAttributes([.font: Theme.editorMonoFont(currentSize(ts, m.range.location)), .foregroundColor: Theme.muted, .backgroundColor: Theme.paperAlt], range: m.range) }
+        each(Self.code) { m in
+            ts.addAttributes([.font: Theme.editorMonoFont(currentSize(ts, m.range.location)), .foregroundColor: Theme.muted, .backgroundColor: Theme.paperAlt], range: m.range)
+            // Inline code keeps its font, but still belongs to the proposed edit around it.
+            var lo = 0, hi = criticSpans.count
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if NSMaxRange(criticSpans[mid].range) <= m.range.location { lo = mid + 1 } else { hi = mid }
+            }
+            var index = lo
+            while index < criticSpans.count, criticSpans[index].range.location < NSMaxRange(m.range) {
+                let span = criticSpans[index]
+                index += 1
+                let inner = NSRange(location: span.range.location + 3, length: max(0, span.range.length - 6))
+                let overlap = NSIntersectionRange(inner, m.range)
+                guard overlap.length > 0 else { continue }
+                switch span.kind {
+                case .addition:
+                    ts.addAttribute(.backgroundColor, value: NSColor(hex: 0x3f7a5c, alpha: 0.14), range: overlap)
+                case .deletion:
+                    ts.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue, .backgroundColor: NSColor(hex: 0xa8423c, alpha: 0.10)], range: overlap)
+                case .substitution:
+                    ts.addAttribute(.backgroundColor, value: NSColor(hex: 0x5a7a9e, alpha: 0.12), range: overlap)
+                case .highlight:
+                    ts.addAttribute(.backgroundColor, value: Theme.highlight, range: overlap)
+                case .comment:
+                    break
+                }
+            }
+        }
         each(Self.url) { m in ts.addAttributes([.foregroundColor: Theme.muted, .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: Theme.border], range: m.range) }
         each(Self.mdLink) { m in
             ts.addAttributes(faint, range: m.range)

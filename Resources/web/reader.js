@@ -123,55 +123,215 @@
 
   // CriticMarkup: proposed edits in the note. Accept / Reject rewrite the source.
   // Raws live in criticRaws (not in HTML attributes) so multiline spans stay intact.
-  // `occ` is the n-th identical raw string; Swift matches the same way.
+  // occ is the n-th identical raw string; Swift matches the same way.
   let criticRaws = [];
   let criticRawCount = Object.create(null);
+  const criticSyntax = [
+    { kind: 'addition', open: '{++', close: '++}', cls: 'critic-add', tag: 'ins' },
+    { kind: 'deletion', open: '{--', close: '--}', cls: 'critic-del', tag: 'del' },
+    { kind: 'substitution', open: '{~~', close: '~~}', cls: 'critic-sub', tag: 'del' },
+    { kind: 'highlight', open: '{==', close: '==}', cls: 'critic-mark', tag: 'mark' },
+    { kind: 'comment', open: '{>>', close: '<<}', cls: 'critic-comment', tag: 'span' },
+  ];
+  const criticOpenRe = /\{\+\+|\{--|\{~~|\{==|\{>>/;
+  let criticContext = null;
+
+  function criticProtected(src) {
+    const ranges = [];
+    let fence = null, fenceStart = 0, offset = 0;
+    const lines = src.split('\n');
+    for (const line of lines) {
+      const m = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+      if (m) {
+        if (!fence) { fence = m[1]; fenceStart = offset; }
+        else if (m[1][0] === fence[0] && m[1].length >= fence.length) {
+          ranges.push([fenceStart, Math.min(src.length, offset + line.length + 1)]);
+          fence = null;
+        }
+      }
+      offset += line.length + 1;
+    }
+    if (fence) ranges.push([fenceStart, src.length]);
+    if (src.includes('`')) {
+      for (const m of src.matchAll(/`+[^`\n]*`+/g)) ranges.push([m.index, m.index + m[0].length]);
+    }
+    if (src.includes('%%')) {
+      for (const m of src.matchAll(/%%[\s\S]*?%%/g)) ranges.push([m.index, m.index + m[0].length]);
+    }
+    ranges.sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const r of ranges) {
+      if (r[1] <= r[0]) continue;
+      const last = merged[merged.length - 1];
+      if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+      else merged.push(r.slice());
+    }
+    return i => {
+      let lo = 0, hi = merged.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (merged[mid][1] <= i) lo = mid + 1; else hi = mid;
+      }
+      return lo < merged.length && merged[lo][0] <= i ? merged[lo][1] : -1;
+    };
+  }
+
+  function criticEscaped(src, i) {
+    let n = 0;
+    while (i > 0 && src[--i] === '\\') n++;
+    return n % 2 === 1;
+  }
+  function criticOpening(src, i) {
+    if (src[i] !== '{') return null;
+    for (const k of criticSyntax) if (src.startsWith(k.open, i)) return k;
+    return null;
+  }
+  function criticClosing(src, i) {
+    if (src[i + 2] !== '}') return null;
+    for (const k of criticSyntax) if (src.startsWith(k.close, i)) return k;
+    return null;
+  }
+
+  function criticMatch(src, start, protectedEnd) {
+    const open = criticOpening(src, start);
+    if (!open || criticEscaped(src, start) || protectedEnd(start) >= 0) return null;
+    const stack = [open.kind];
+    let arrow = -1;
+    for (let j = start + 3; j < src.length - 1;) {
+      const end = protectedEnd(j);
+      if (end >= 0) { j = end; continue; }
+      const nested = criticOpening(src, j);
+      if (nested && !criticEscaped(src, j)) {
+        stack.push(nested.kind); j += 3; continue;
+      }
+      const close = criticClosing(src, j);
+      if (close) {
+        if (stack[stack.length - 1] !== close.kind) return null;
+        stack.pop();
+        if (!stack.length) {
+          if (open.kind === 'substitution' && arrow < 0) return null;
+          return { kind: open.kind, syntax: open, start, close: j, end: j + 3, arrow };
+        }
+        j += 3; continue;
+      }
+      if (open.kind === 'substitution' && stack.length === 1 && arrow < 0 && src.startsWith('~>', j)) {
+        arrow = j; j += 2; continue;
+      }
+      j++;
+    }
+    return null;
+  }
+
+  function criticWithComment(src, start, protectedEnd) {
+    const m = criticMatch(src, start, protectedEnd);
+    if (!m) return null;
+    m.fullEnd = m.end;
+    m.comment = null;
+    if (m.kind !== 'comment' && src.startsWith('{>>', m.end)) {
+      const c = criticMatch(src, m.end, protectedEnd);
+      if (c) { m.comment = c; m.fullEnd = c.end; }
+    }
+    return m;
+  }
+
+  function scanCritic(src) {
+    const out = [];
+    if (!criticOpenRe.test(src)) return out;
+    const protectedEnd = criticProtected(src);
+    for (let i = 0; i < src.length - 3;) {
+      const end = protectedEnd(i);
+      if (end >= 0) { i = end; continue; }
+      if (src[i] === '{') {
+        const m = criticWithComment(src, i, protectedEnd);
+        if (m) { out.push(m); i = m.fullEnd; continue; }
+      }
+      i++;
+    }
+    return out;
+  }
+
+  function restoreCriticMath(raw, slots) {
+    if (!slots || !slots.length) return raw;
+    return raw.replace(/§§ONYXMATH(\d+)§§(\n*)/g, (all, n, newlines) => {
+      const slot = slots[+n];
+      if (!slot) return all;
+      const count = (slot.tex.match(/\n/g) || []).length;
+      return slot.source + newlines.slice(count);
+    });
+  }
+
+  // Markdown removes quote and list prefixes before inline parsing. Recover the
+  // original source so Accept / Reject still address the text stored in the note.
+  function normalizeCritic(raw) {
+    return raw.replace(/\r\n?/g, '\n')
+      .split('\n').map((line, i) => i === 0 ? line : line.replace(/^(?:[ \t]*>[ \t]?|[ \t]+)+/, ''))
+      .join('\n').replace(/\\\|/g, '|');
+  }
+
+  let criticDepth = 0;
+  function registerCritic(raw, sourceSpan) {
+    let original = raw;
+    let span = sourceSpan || null;
+    if (criticContext) {
+      original = restoreCriticMath(raw, criticContext.slots);
+      if (!span && criticDepth === 0) {
+        const candidates = criticContext.spans;
+        span = candidates.find(c => !c.used && c.original === original) || null;
+        if (!span) {
+          const normalized = normalizeCritic(original);
+          span = candidates.find(c => !c.used && normalizeCritic(c.original) === normalized) || null;
+        }
+      }
+      if (span) {
+        span.used = true;
+        original = span.original;
+      }
+    }
+    const occ = criticRawCount[original] || 0;
+    criticRawCount[original] = occ + 1;
+    const id = criticRaws.length;
+    criticRaws.push(original);
+    return { id, occ, raw: original };
+  }
+
+  function criticActions(t) {
+    return (P && !P.preview)
+      ? '<span class="critic-actions" contenteditable="false"><button type="button" class="critic-accept" data-id="' + t.id + '" data-occ="' + t.occ + '">Accept</button><button type="button" class="critic-reject" data-id="' + t.id + '" data-occ="' + t.occ + '">Reject</button></span>'
+      : '';
+  }
+
   const critic = {
     name: 'critic', level: 'inline',
     start(src) {
-      const m = src.match(/\{\+\+|\{--|\{~~|\{==|\{>>/);
+      const m = src.match(criticOpenRe);
       return m ? m.index : undefined;
     },
     tokenizer(src) {
-      const kinds = [
-        { re: /^\{\+\+([\s\S]*?)\+\+\}/, kind: 'addition' },
-        { re: /^\{\-\-([\s\S]*?)\-\-\}/, kind: 'deletion' },
-        { re: /^\{~\~([\s\S]*?)~>([\s\S]*?)\~\~\}/, kind: 'substitution' },
-        { re: /^\{==([\s\S]*?)==\}/, kind: 'highlight' },
-        { re: /^\{>>([\s\S]*?)<<\}/, kind: 'comment' },
-      ];
-      for (const k of kinds) {
-        const m = k.re.exec(src);
-        if (!m) continue;
-        let raw = m[0], comment = '';
-        if (k.kind !== 'comment') {
-          const rest = src.slice(m[0].length);
-          const c = /^\{>>([\s\S]*?)<<\}/.exec(rest);
-          if (c) { comment = c[1]; raw += c[0]; }
-        }
-        const occ = criticRawCount[raw] || 0;
-        criticRawCount[raw] = occ + 1;
-        const id = criticRaws.length;
-        criticRaws.push(raw);
-        const tok = { type: 'critic', raw, kind: k.kind, comment, occ, id };
-        if (k.kind === 'substitution') {
-          tok.old = m[1]; tok.neu = m[2];
-          tok.oldTokens = this.lexer.inlineTokens(m[1]);
-          tok.newTokens = this.lexer.inlineTokens(m[2]);
+      if (!criticOpening(src, 0)) return;
+      const m = criticWithComment(src, 0, criticProtected(src));
+      if (!m) return;
+      const raw = src.slice(0, m.fullEnd);
+      const comment = m.comment ? src.slice(m.comment.start + 3, m.comment.close) : '';
+      const registered = registerCritic(raw);
+      const tok = { type: 'critic', raw, kind: m.kind, comment, occ: registered.occ, id: registered.id };
+      criticDepth++;
+      try {
+        if (m.kind === 'substitution') {
+          tok.old = src.slice(3, m.arrow); tok.neu = src.slice(m.arrow + 2, m.close);
+          tok.oldTokens = this.lexer.inlineTokens(tok.old);
+          tok.newTokens = this.lexer.inlineTokens(tok.neu);
         } else {
-          tok.text = m[1];
-          tok.tokens = this.lexer.inlineTokens(m[1]);
+          tok.text = src.slice(3, m.close);
+          tok.tokens = this.lexer.inlineTokens(tok.text);
         }
         if (comment) tok.commentTokens = this.lexer.inlineTokens(comment);
-        return tok;
-      }
+      } finally { criticDepth--; }
+      return tok;
     },
     renderer(t) {
       const note = t.comment
         ? `<span class="critic-note">${this.parser.parseInline(t.commentTokens)}</span>` : '';
-      const actions = (P && !P.preview)
-        ? `<span class="critic-actions" contenteditable="false"><button type="button" class="critic-accept" data-id="${t.id}" data-occ="${t.occ}">Accept</button><button type="button" class="critic-reject" data-id="${t.id}" data-occ="${t.occ}">Reject</button></span>`
-        : '';
+      const actions = criticActions(t);
       if (t.kind === 'addition') {
         return `<span class="critic critic-add">${actions}<ins>${this.parser.parseInline(t.tokens)}</ins>${note}</span>`;
       }
@@ -187,6 +347,286 @@
       return `<span class="critic critic-comment">${actions}<span class="critic-note">${this.parser.parseInline(t.tokens)}</span></span>`;
     }
   };
+  // When Markdown splits a proposal across paragraphs, list items, or overlapping
+  // inline formatting, replace its delimiters with markers and wrap the resulting
+  // HTML fragments. Each fragment keeps valid HTML and shares one review action.
+  function renderCriticFallback(context, render) {
+    const A = String.fromCharCode(0xE000), B = String.fromCharCode(0xE001);
+    const markerRe = () => new RegExp(A + '(\\d+)' + B, 'g');
+    const events = [];
+    const edits = [];
+    const protectedEnd = criticProtected(context.text);
+    const src = context.text;
+    const registrationStart = criticRaws.length;
+    const registrationCounts = Object.assign(Object.create(null), criticRawCount);
+
+    function add(at, length, event) {
+      const id = events.length;
+      event.original = src.slice(at, at + length);
+      events.push(event);
+      edits.push({ at, length, marker: A + id + B });
+    }
+    function visit(m, registered) {
+      const reg = registered || registerCritic(src.slice(m.start, m.fullEnd), m);
+      const state = { kind: m.kind, id: reg.id, occ: reg.occ, shown: false, part: 0 };
+      add(m.start, 3, { type: 'open', state });
+      if (m.kind === 'substitution') add(m.arrow, 2, { type: 'middle', state });
+      add(m.close, 3, { type: 'close', state });
+
+      const innerStart = m.start + 3;
+      for (let i = innerStart; i < m.close;) {
+        const end = protectedEnd(i);
+        if (end >= 0) { i = end; continue; }
+        if (src[i] === '{') {
+          const nested = criticWithComment(src, i, protectedEnd);
+          if (nested && nested.fullEnd <= m.close) {
+            criticDepth++;
+            let nr;
+            try { nr = registerCritic(src.slice(nested.start, nested.fullEnd)); }
+            finally { criticDepth--; }
+            visit(nested, nr);
+            i = nested.fullEnd;
+            continue;
+          }
+        }
+        i++;
+      }
+      if (m.comment) {
+        const c = { kind: 'attached', id: reg.id, occ: reg.occ, shown: true, part: 0 };
+        add(m.comment.start, 3, { type: 'open', state: c });
+        add(m.comment.close, 3, { type: 'close', state: c });
+      }
+    }
+    for (const m of context.spans) visit(m, null);
+    edits.sort((a, b) => a.at - b.at);
+
+    // Keep Markdown block prefixes at the beginning of their lines.
+    let text = '', last = 0;
+    for (const e of edits) {
+      text += src.slice(last, e.at) + e.marker;
+      last = e.at + e.length;
+    }
+    text += src.slice(last);
+
+    const marker = A + '\\d+' + B;
+    const lines = text.split('\n');
+    const prefixRe = /^([ \t]*(?:>[ \t]?[ \t]*)*(?:(?:#{1,6}|[-+*]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?)/;
+    for (let i = 0; i < lines.length; i++) {
+      let line = lines[i];
+      // A marker immediately before a block prefix belongs inside that block.
+      const lead = new RegExp('^([ \\t]*(?:>[ \\t]?[ \\t]*)*)((?:' + marker + ')+)(.*)$').exec(line);
+      if (lead) {
+        let rest = lead[3];
+        let moved = '';
+        while (true) {
+          const p = /^(#{1,6}[ \t]+|[-+*][ \t]+(?:\[[ xX]\][ \t]+)?|\d+[.)][ \t]+|>[ \t]?)/.exec(rest);
+          if (!p) break;
+          moved += p[0];
+          rest = rest.slice(p[0].length);
+        }
+        if (moved) line = lead[1] + moved + lead[2] + rest;
+      }
+
+      // Move markers on an otherwise empty line into the adjacent content line.
+      const only = new RegExp('^([ \\t]*(?:>[ \\t]?[ \\t]*)*)((?:' + marker + ')+)[ \\t]*\\r?$').exec(line);
+      if (only) {
+        const ids = [...only[2].matchAll(markerRe())].map(x => +x[1]);
+        const closing = ids.every(id => events[id].type === 'close');
+        const opening = ids.every(id => events[id].type !== 'close');
+        let target = -1;
+        if (closing) {
+          for (let j = i - 1; j >= 0; j--) {
+            if (lines[j].replace(/^[ \t]*(?:>[ \t]?)+/, '').trim()) { target = j; break; }
+          }
+          if (target >= 0) {
+            const cr = lines[target].endsWith('\r') ? '\r' : '';
+            lines[target] = (cr ? lines[target].slice(0, -1) : lines[target]) + only[2] + cr;
+          }
+        } else if (opening) {
+          for (let j = i + 1; j < lines.length; j++) {
+            if (lines[j].replace(/^[ \t]*(?:>[ \t]?)+/, '').trim()) { target = j; break; }
+          }
+          if (target >= 0) {
+            const p = prefixRe.exec(lines[target])[0];
+            lines[target] = p + only[2] + lines[target].slice(p.length);
+          }
+        }
+        if (target >= 0) line = only[1].replace(/[ \t]+$/, '');
+      }
+      lines[i] = line;
+    }
+    text = lines.join('\n');
+
+    const html = render(text);
+    const active = [];
+    let emitted = false;
+    let out = '';
+
+    function innerTag(s) {
+      if (s.kind === 'attached' || s.kind === 'comment') return 'span';
+      if (s.kind === 'substitution' && s.part === 1) return 'ins';
+      return criticSyntax.find(k => k.kind === s.kind).tag;
+    }
+    function openState(s) {
+      if (s.kind === 'attached') return '<span class="critic-note">';
+      const k = criticSyntax.find(x => x.kind === s.kind);
+      const actions = s.shown ? '' : criticActions(s);
+      s.shown = true;
+      const tag = innerTag(s);
+      const attr = s.kind === 'highlight' ? ' class="critic-hl"' : s.kind === 'comment' ? ' class="critic-note"' : '';
+      return '<span class="critic ' + k.cls + '">' + actions + '<' + tag + attr + '>';
+    }
+    function closeState(s) {
+      if (s.kind === 'attached') return '</span>';
+      return '</' + innerTag(s) + '></span>';
+    }
+    function suspend() {
+      if (!emitted) return;
+      for (let i = active.length - 1; i >= 0; i--) out += closeState(active[i]);
+      emitted = false;
+    }
+    function resume() {
+      if (emitted || !active.length) return;
+      for (const s of active) out += openState(s);
+      emitted = true;
+    }
+
+    const containers = new Set(['ul', 'ol', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'div', 'section', 'details']);
+    const voids = new Set(['br', 'img', 'hr', 'input', 'wbr', 'source', 'embed', 'meta', 'link', 'area', 'col']);
+    const stack = [];
+    const tokens = html.match(/<!--[\s\S]*?-->|<\/?[A-Za-z][^>"']*(?:(?:"[^"]*"|'[^']*')[^>"']*)*>|[^<]+|</g) || [];
+
+    // Code blocks, HTML comments, image descriptions and link titles are literal.
+    // Restore delimiters there instead of turning their contents into proposed edits.
+    const literal = new Set();
+    const visible = new Set();
+    for (const token of tokens) {
+      if (token.startsWith('<!--') || /^<\/?[A-Za-z]/.test(token)) continue;
+      for (const m of token.matchAll(markerRe())) visible.add(+m[1]);
+    }
+    const byState = new Map();
+    events.forEach((e, id) => {
+      if (!byState.has(e.state)) byState.set(e.state, {});
+      byState.get(e.state)[e.type] = id;
+    });
+    for (const [state, ids] of byState) {
+      if (!visible.has(ids.open) && !visible.has(ids.close)) literal.add(state);
+    }
+    for (const block of html.matchAll(/<pre\b[^>]*>[\s\S]*?<\/pre>|<code\b[^>]*>[\s\S]*?<\/code>/g)) {
+      const ids = new Set([...block[0].matchAll(markerRe())].map(m => +m[1]));
+      for (const [state, pair] of byState) {
+        if (ids.has(pair.open) && ids.has(pair.close)) literal.add(state);
+      }
+    }
+    const literalEvent = e => literal.has(e.state);
+    for (const token of tokens) {
+      if (token.startsWith('<') && (token.startsWith('<!--') || /^<\/?[A-Za-z]/.test(token))) {
+        const attributeMarkers = value => value.replace(markerRe(), (_, id) => {
+          const e = events[+id];
+          return literalEvent(e) ? esc(e.original) : '';
+        });
+        if (token.startsWith('<!--')) { out += attributeMarkers(token); continue; }
+        const tm = /^<(\/?)([A-Za-z][\w-]*)/.exec(token);
+        const name = tm[2].toLowerCase();
+        if (name === 'img' || name === 'br') {
+          resume();
+          out += attributeMarkers(token);
+          continue;
+        }
+        suspend();
+        out += attributeMarkers(token);
+        if (tm[1]) {
+          for (let i = stack.length - 1; i >= 0; i--) {
+            if (stack[i] === name) { stack.length = i; break; }
+          }
+        } else if (!voids.has(name) && !token.endsWith('/>')) stack.push(name);
+        continue;
+      }
+      let pos = 0;
+      const emitText = value => {
+        if (!value) return;
+        const parent = stack[stack.length - 1];
+        if (!value.trim() && (!parent || containers.has(parent) || (parent === 'li' && value.includes('\n')))) {
+          suspend();
+          out += value;
+          return;
+        }
+        resume();
+        out += value;
+      };
+      for (const m of token.matchAll(markerRe())) {
+        emitText(token.slice(pos, m.index));
+        const e = events[+m[1]];
+        if (literalEvent(e)) {
+          emitText(esc(e.original));
+          pos = m.index + m[0].length;
+          continue;
+        }
+        suspend();
+        if (e.type === 'open') active.push(e.state);
+        else if (e.type === 'middle') e.state.part = 1;
+        else if (e.type === 'close') {
+          const index = active.lastIndexOf(e.state);
+          if (index >= 0) active.splice(index, 1);
+        }
+        pos = m.index + m[0].length;
+      }
+      emitText(token.slice(pos));
+    }
+    suspend();
+    if (literal.size) {
+      const removed = new Set([...literal].filter(state => state.kind !== 'attached').map(state => state.id));
+      const mapping = new Map();
+      const kept = criticRaws.slice(0, registrationStart);
+      const counts = Object.assign(Object.create(null), registrationCounts);
+      const occurrences = new Map();
+      for (let id = registrationStart; id < criticRaws.length; id++) {
+        if (removed.has(id)) continue;
+        const raw = criticRaws[id];
+        occurrences.set(id, counts[raw] || 0);
+        counts[raw] = (counts[raw] || 0) + 1;
+        mapping.set(id, kept.length);
+        kept.push(raw);
+      }
+      criticRaws = kept;
+      criticRawCount = counts;
+      out = out.replace(/data-id="(\d+)" data-occ="(\d+)"/g, (all, id, occ) => {
+        const n = +id;
+        if (n < registrationStart || !mapping.has(n)) return all;
+        return 'data-id="' + mapping.get(n) + '" data-occ="' + occurrences.get(n) + '"';
+      });
+    }
+    return out;
+  }
+
+  function renderWithCritic(md, slots, render) {
+    md = String(md ?? '');
+    if (!criticOpenRe.test(md)) return render(md);
+    const spans = scanCritic(md);
+    if (!spans.length) return render(md);
+    for (const s of spans) {
+      s.original = restoreCriticMath(md.slice(s.start, s.fullEnd), slots);
+      s.used = false;
+    }
+    const previous = criticContext;
+    const context = { text: md, slots: slots || [], spans };
+    criticContext = context;
+    const savedLength = criticRaws.length;
+    const savedCount = Object.assign(Object.create(null), criticRawCount);
+    try {
+      const html = render(md);
+      if (spans.every(s => s.used)) return html;
+      // Avoid using private-use characters already present in the note.
+      if (md.includes(String.fromCharCode(0xE000)) || md.includes(String.fromCharCode(0xE001))) return html;
+      criticRaws.length = savedLength;
+      criticRawCount = savedCount;
+      for (const s of spans) s.used = false;
+      return renderCriticFallback(context, render);
+    } finally {
+      criticContext = previous;
+    }
+  }
+
   const tag = {
     name: 'tag', level: 'inline',
     // Nested (#a/b/c) and Unicode (#café, #📚) like Obsidian; all-digit (#2024) is not a tag.
@@ -302,9 +742,9 @@
   function stripComments(md) { return md.replace(/%%[\s\S]*?%%/g, m => m.replace(/[^\n]/g, '')); }  // keep line numbers
 
   function withMath(md, parse) {
-    if (!window.OnyxMath) return parse(md);
+    if (!window.OnyxMath) return renderWithCritic(md, [], parse);
     const prep = window.OnyxMath.protect(md);
-    return window.OnyxMath.restore(parse(prep.text), prep.slots);
+    return window.OnyxMath.restore(renderWithCritic(prep.text, prep.slots, parse), prep.slots);
   }
   function parseInlineMath(s) { return withMath(s, x => embedMarked.parseInline(x)); }
 
@@ -439,7 +879,12 @@
   function parseWithLines(md, base) {
     const prep = window.OnyxMath ? window.OnyxMath.protect(md) : { text: md, slots: [] };
     prep.text = escapeWikilinkPipesInTables(prep.text);
-    const toks = mainMarked.lexer(prep.text);
+    const html = renderWithCritic(prep.text, prep.slots, text => parsePreparedWithLines(text, base));
+    return window.OnyxMath ? window.OnyxMath.restore(html, prep.slots) : html;
+  }
+
+  function parsePreparedWithLines(md, base) {
+    const toks = mainMarked.lexer(md);
     // marked-footnote injects a `footnotes` token at the start of the lexer
     // list and moves it to the end in walkTokens — but only in that original
     // array. We copy tokens into a new `out` list (and insert line-marker
@@ -464,7 +909,7 @@
     out.links = toks.links;
     if (mainMarked.defaults.walkTokens) mainMarked.walkTokens(out, mainMarked.defaults.walkTokens);
     const html = mainMarked.parser(out);
-    return window.OnyxMath ? window.OnyxMath.restore(html, prep.slots) : html;
+    return html;
   }
   function markLines() {
     const walker = document.createTreeWalker(page, NodeFilter.SHOW_COMMENT);
