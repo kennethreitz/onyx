@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Dragging a sidebar note always shows the drag preview. Dropping requires ⌘; without it, the target shows an × and “Hold ⌘”, and updates immediately when ⌘ is pressed or released.
+
 ### Fixed
 - Sidebar note dragging now consistently requires ⌘, including bookmark reordering. ⌘-drags work across the file tree, Search, Recent, Links, Tags, Bookmarks, and Outline, and hovering over the Files or Bookmarks tab during a drag opens that panel.
 - Closing Review CriticMarkup no longer flashes the system focus ring.

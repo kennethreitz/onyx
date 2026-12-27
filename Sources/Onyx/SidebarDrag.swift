@@ -23,6 +23,18 @@ enum SidebarDrag {
 
     static var isActive: Bool { source != nil }
 
+    /// Test override for the modifier keys held during a drag.
+    static var modifierOverride: (() -> NSEvent.ModifierFlags)?
+
+    static var dropCommandHeld: Bool {
+        (modifierOverride?() ?? NSEvent.modifierFlags).intersection(.deviceIndependentFlagsMask).contains(.command)
+    }
+
+    static func isInternal(_ sender: NSDraggingInfo) -> Bool {
+        if let view = sender.draggingSource as? NSView, source === view { return true }
+        return sender.draggingPasteboard.availableType(from: [.onyxTreePaths, .onyxVaultPaths, .onyxBookmarkID]) != nil
+    }
+
     static func isCommand(_ flags: NSEvent.ModifierFlags) -> Bool {
         let f = flags.intersection(.deviceIndependentFlagsMask)
         return f.contains(.command) && !f.contains(.control)
@@ -95,6 +107,7 @@ enum SidebarDrag {
         let ws = workspace
         let tab = originalTab
         let restore = cancelled && switchedTab
+        SidebarBlockedFeedback.clear()
         source = nil
         workspace = nil
         root = nil
@@ -107,6 +120,7 @@ enum SidebarDrag {
 
     static func switchTab(to tab: SidebarTab, in ws: Workspace) {
         guard isActive, accepts(ws), ws.sidebarTab != tab else { return }
+        SidebarBlockedFeedback.clear()
         switchedTab = true
         ws.clearTreeDropTarget()
         ws.sidebarTab = tab
@@ -196,5 +210,92 @@ struct SidebarTabDropCatcher: NSViewRepresentable {
             timer?.invalidate()
             timer = nil
         }
+    }
+}
+
+
+/// Feedback drawn directly over the hovered drop target, in the file tree or Bookmarks.
+@MainActor
+enum SidebarBlockedFeedback {
+    enum Kind: Equatable { case holdCommand, invalid }
+    private(set) static var overlay: SidebarBlockedOverlay?
+
+    static func show(_ kind: Kind, on view: NSView) {
+        if overlay?.superview !== view {
+            overlay?.removeFromSuperview()
+            let o = SidebarBlockedOverlay(frame: view.bounds)
+            o.autoresizingMask = [.width, .height]
+            view.addSubview(o)
+            overlay = o
+        }
+        if overlay?.kind != kind {
+            overlay?.kind = kind
+            overlay?.needsDisplay = true
+        }
+        NSCursor.operationNotAllowed.set()
+    }
+
+    static func clear(from view: NSView? = nil) {
+        if let view, overlay?.superview !== view { return }
+        guard let o = overlay else { return }
+        o.removeFromSuperview()
+        overlay = nil
+        NSCursor.arrow.set()
+    }
+
+    static func kind(on view: NSView) -> Kind? {
+        overlay?.superview === view ? overlay?.kind : nil
+    }
+}
+
+final class SidebarBlockedOverlay: NSView {
+    var kind: SidebarBlockedFeedback.Kind = .holdCommand
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let rect = bounds.insetBy(dx: 5, dy: 0.6)
+        let shape = NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5)
+        Theme.warn.withAlphaComponent(0.08).setFill()
+        shape.fill()
+        Theme.warn.withAlphaComponent(0.55).setStroke()
+        shape.lineWidth = 1.2
+        shape.stroke()
+
+        let text = kind == .holdCommand ? "Hold ⌘" : ""
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 10.5, weight: .medium),
+            .foregroundColor: Theme.muted,
+        ]
+        let textSize = (text as NSString).size(withAttributes: attrs)
+        let iconSize: CGFloat = 9
+        let height: CGFloat = 17
+        let width = text.isEmpty ? height : 6 + iconSize + 4 + ceil(textSize.width) + 6
+        let badge = NSRect(x: max(bounds.minX, bounds.maxX - 10 - width),
+                           y: bounds.midY - height / 2, width: width, height: height)
+        let capsule = NSBezierPath(roundedRect: badge, xRadius: height / 2, yRadius: height / 2)
+        Theme.paper.withAlphaComponent(0.96).setFill()
+        capsule.fill()
+        Theme.border.setStroke()
+        capsule.lineWidth = 0.8
+        capsule.stroke()
+
+        let config = NSImage.SymbolConfiguration(pointSize: 8.5, weight: .bold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [Theme.warn]))
+        if let icon = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Drop unavailable")?
+            .withSymbolConfiguration(config) {
+            let x = text.isEmpty ? badge.midX - iconSize / 2 : badge.minX + 6
+            icon.draw(in: NSRect(x: x, y: badge.midY - iconSize / 2, width: iconSize, height: iconSize),
+                      from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        if !text.isEmpty {
+            (text as NSString).draw(at: NSPoint(x: badge.minX + 6 + iconSize + 4,
+                                                y: badge.midY - textSize.height / 2), withAttributes: attrs)
+        }
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityLabel() -> String? {
+        kind == .holdCommand ? "Hold Command to drop" : "Cannot drop here"
     }
 }

@@ -54,16 +54,35 @@ final class OnyxTextView: NSTextView {
     /// Obsidian's `autoPairBrackets` / `autoPairMarkdown` (default on).
     var smartPairs: () -> SmartPairs.Settings = { SmartPairs.Settings() }
     override var acceptableDragTypes: [NSPasteboard.PasteboardType] { super.acceptableDragTypes + Self.attachmentDragTypes }
+    private func blocksSidebarDrop(_ sender: NSDraggingInfo) -> Bool {
+        SidebarDrag.isInternal(sender) && !SidebarDrag.dropCommandHeld
+    }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if blocksSidebarDrop(sender) {
+            NSCursor.operationNotAllowed.set()
+            return []
+        }
         let op = super.draggingEntered(sender)
         return isAttachmentDrag(sender) && op.isEmpty ? attachmentDragOperation(sender) : op
     }
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if blocksSidebarDrop(sender) {
+            NSCursor.operationNotAllowed.set()
+            return []
+        }
         let op = super.draggingUpdated(sender)
         return isAttachmentDrag(sender) && op.isEmpty ? attachmentDragOperation(sender) : op
     }
+    override func wantsPeriodicDraggingUpdates() -> Bool {
+        SidebarDrag.isActive || super.wantsPeriodicDraggingUpdates()
+    }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if blocksSidebarDrop(sender) { return false }
+        return super.prepareForDragOperation(sender)
+    }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        performAttachmentDrop(sender) || super.performDragOperation(sender)
+        if blocksSidebarDrop(sender) { return false }
+        return performAttachmentDrop(sender) || super.performDragOperation(sender)
     }
     override func paste(_ sender: Any?) {
         if !pasteAttachments() { super.paste(sender) }

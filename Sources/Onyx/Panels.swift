@@ -126,8 +126,10 @@ struct TreeClickCatcher: NSViewRepresentable {
     /// When true, the view only participates in an in-flight ⌘-drag (the empty area at the
     /// bottom of the tree, used as a vault-root drop zone). Clicks pass through.
     var dropOnly: Bool = false
-    /// Other sidebar lists keep their SwiftUI clicks; only ⌘-presses are captured.
+    /// Other sidebar lists: capture presses for dragging, and deliver a click on release.
     var commandOnly: Bool = false
+    /// An embedded control that keeps its own clicks (the Link button in Links).
+    var excludedRect: CGRect = .zero
     var ws: Workspace? = nil
     /// Leading strip reserved for the disclosure chevron (0 for files). Clicks here
     /// toggle expansion and are not treated as a row activation, so a folder with
@@ -159,6 +161,7 @@ struct TreeClickCatcher: NSViewRepresentable {
         var isFolder = false
         var dropOnly = false
         var commandOnly = false
+        var excludedRect: CGRect = .zero
         weak var ws: Workspace?
         var onClick: ((NSEvent.ModifierFlags) -> Void)?
         var onChevron: (() -> Void)?
@@ -184,6 +187,7 @@ struct TreeClickCatcher: NSViewRepresentable {
             isFolder = s.isFolder
             dropOnly = s.dropOnly
             commandOnly = s.commandOnly
+            excludedRect = s.excludedRect
             ws = s.ws
             onClick = s.onClick
             onChevron = s.onChevron
@@ -212,7 +216,11 @@ struct TreeClickCatcher: NSViewRepresentable {
             if dropOnly { return nil }
             guard let e else { return nil }
             if e.type == .leftMouseDown && !e.modifierFlags.contains(.control) {
-                if commandOnly && !SidebarDrag.isCommand(e.modifierFlags) { return nil }
+                if commandOnly && !excludedRect.isEmpty {
+                    let local = superview.map { convert(point, from: $0) } ?? point
+                    let top = isFlipped ? local.y - bounds.minY : bounds.maxY - local.y
+                    if excludedRect.contains(CGPoint(x: local.x - bounds.minX, y: top)) { return nil }
+                }
                 return self
             }
             return nil
@@ -233,14 +241,25 @@ struct TreeClickCatcher: NSViewRepresentable {
                 return
             }
             let command = SidebarDrag.isCommand(event.modifierFlags)
-            switch pointer.mouseDown(command: command, canDrag: onCommandDrag != nil) {
+            let canDrag = onCommandDrag != nil
+            // Preserve a multi-selection until we know whether this plain press
+            // is a click or a drag of the selected rows.
+            let preserveSelection = !commandOnly && !event.modifierFlags.contains(.shift)
+                && ws?.treeSelection.isMulti == true && ws?.treeSelection.contains(path) == true
+            let deferClick = commandOnly || ((command || preserveSelection) && canDrag)
+            switch pointer.mouseDown(deferClick: deferClick, canDrag: canDrag) {
             case .clickNow:
                 onClick?(event.modifierFlags)
+                if canDrag { rememberPress(event) }
             case .deferClick:
-                pendingClick = event
-                pendingPath = path
-                pendingRoot = ws?.root
+                rememberPress(event)
             }
+        }
+
+        private func rememberPress(_ event: NSEvent) {
+            pendingClick = event
+            pendingPath = path
+            pendingRoot = ws?.root
         }
 
         override func mouseDragged(with event: NSEvent) {
@@ -248,7 +267,7 @@ struct TreeClickCatcher: NSViewRepresentable {
             let distance = TreePointerSession.distanceSquared(from: start.locationInWindow, to: event.locationInWindow)
             guard pointer.mouseDragged(distanceSquared: distance) == .startDrag else { return }
             pendingClick = nil
-            guard SidebarDrag.isCommand(start.modifierFlags), pendingPath == path else { pointer.cancel(); return }
+            guard !start.modifierFlags.contains(.control), pendingPath == path else { pointer.cancel(); return }
             if let ws, ws.root != pendingRoot { pointer.cancel(); return }
             let paths = onCommandDrag(pendingPath)
             guard !paths.isEmpty else { pointer.cancel(); return }
@@ -309,17 +328,24 @@ struct TreeClickCatcher: NSViewRepresentable {
         override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { hover(sender) }
         override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { hover(sender) }
         override func draggingExited(_ sender: NSDraggingInfo?) {
+            SidebarBlockedFeedback.clear(from: self)
             if !commandOnly { ws?.clearTreeDropTarget(leaving: path, isFolder: isFolder) }
         }
         override func draggingEnded(_ sender: NSDraggingInfo) {
+            SidebarBlockedFeedback.clear(from: self)
             if !commandOnly { ws?.clearTreeDropTarget(leaving: path, isFolder: isFolder) }
         }
+        override func wantsPeriodicDraggingUpdates() -> Bool { true }
         override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-            guard valid(sender) else { return false }
-            return onDragHover?(path, isFolder) ?? false
+            !hover(sender).isEmpty
         }
         override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+            defer { SidebarBlockedFeedback.clear(from: self) }
             guard valid(sender), let onDrop else { return false }
+            guard SidebarDrag.dropCommandHeld else {
+                ws?.clearTreeDropTarget()
+                return false
+            }
             guard onDragHover?(path, isFolder) ?? false else {
                 ws?.clearTreeDropTarget()
                 return false
@@ -329,10 +355,27 @@ struct TreeClickCatcher: NSViewRepresentable {
         }
 
         private func hover(_ sender: NSDraggingInfo) -> NSDragOperation {
-            guard valid(sender) else { return [] }
+            guard valid(sender) else {
+                SidebarBlockedFeedback.clear(from: self)
+                return []
+            }
             let op = SidebarDrag.preferredOperation(sender.draggingSourceOperationMask, [.move, .generic])
-            guard !op.isEmpty else { return [] }
-            return (onDragHover?(path, isFolder) ?? false) ? op : []
+            guard !op.isEmpty else {
+                SidebarBlockedFeedback.clear(from: self)
+                return []
+            }
+            let allowed = onDragHover?(path, isFolder) ?? false
+            if !allowed {
+                SidebarBlockedFeedback.show(.invalid, on: self)
+                return []
+            }
+            guard SidebarDrag.dropCommandHeld else {
+                if let ws, !ws.dropForbidden { ws.dropForbidden = true }
+                SidebarBlockedFeedback.show(.holdCommand, on: self)
+                return []
+            }
+            SidebarBlockedFeedback.clear(from: self)
+            return op
         }
 
         private func valid(_ sender: NSDraggingInfo) -> Bool {
@@ -693,6 +736,7 @@ struct NoteRow: View {
     var linkTitle: String? = nil
     var onLink: (() -> Void)? = nil
     @State private var hover = false
+    @State private var linkFrame: CGRect = .zero
     var body: some View {
         HStack(alignment: .top, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
@@ -706,10 +750,18 @@ struct NoteRow: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(Color.muted)
                     .padding(.top, 2)
+                    .background {
+                        GeometryReader { g in
+                            Color.clear.preference(key: NoteRowLinkFrame.self,
+                                                   value: g.frame(in: .named("note-row-drag")))
+                        }
+                    }
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .coordinateSpace(name: "note-row-drag")
+        .onPreferenceChange(NoteRowLinkFrame.self) { linkFrame = $0 }
         .background(RoundedRectangle(cornerRadius: Radius.control).fill(ws.currentPath == path ? Color.ink.opacity(0.08) : (hover ? Color.ink.opacity(0.04) : .clear)).padding(.horizontal, 5))
         .contentShape(Rectangle())
         .background { if preview { GraphPreviewTrigger(ws: ws, path: path) } }
@@ -719,10 +771,18 @@ struct NoteRow: View {
             GraphPreviewController.shared.close()
             if let line { ws.openNote(path, line: line + 1) } else { ws.openNote(path) }
         }
-        .vaultPathDraggable(ws: ws, path: path) {
+        .vaultPathDraggable(ws: ws, path: path, excludedRect: onLink != nil && linkTitle != nil ? linkFrame : .zero) {
             GraphPreviewController.shared.close()
             if let line { ws.openNote(path, line: line + 1) } else { ws.openNote(path) }
         }
+    }
+}
+
+private struct NoteRowLinkFrame: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero { value = next }
     }
 }
 
@@ -732,6 +792,7 @@ struct NoteRow: View {
 struct VaultPathDraggable: ViewModifier {
     var ws: Workspace
     var path: String
+    var excludedRect: CGRect = .zero
     var onCommandClick: () -> Void
 
     func body(content: Content) -> some View {
@@ -741,6 +802,7 @@ struct VaultPathDraggable: ViewModifier {
                     path: path,
                     isFolder: ws.snapshot?.folders.contains(path) == true,
                     commandOnly: true,
+                    excludedRect: excludedRect,
                     ws: ws,
                     onClick: { _ in onCommandClick() },
                     onCommandDrag: { path in
@@ -761,8 +823,8 @@ struct VaultPathDraggable: ViewModifier {
 }
 
 extension View {
-    func vaultPathDraggable(ws: Workspace, path: String, onCommandClick: @escaping () -> Void) -> some View {
-        modifier(VaultPathDraggable(ws: ws, path: path, onCommandClick: onCommandClick))
+    func vaultPathDraggable(ws: Workspace, path: String, excludedRect: CGRect = .zero, onCommandClick: @escaping () -> Void) -> some View {
+        modifier(VaultPathDraggable(ws: ws, path: path, excludedRect: excludedRect, onCommandClick: onCommandClick))
     }
 }
 

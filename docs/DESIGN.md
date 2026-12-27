@@ -236,7 +236,7 @@ horizontal swipe when the system setting allows it (outside overlays). The title
 
 Right-click any note, file or folder (tree, recent, bookmarks, search): Open, Open in Split,
 Bookmark / Remove Bookmark, New Note Here (folders), Rename…, Move to…, Reveal in Finder (hold Option to swap in Open in Obsidian, `obsidian://open?vault=…&file=…`),
-Delete…. Bookmarks are also a section at the top of the file sidebar, stored in `.obsidian/bookmarks.json` and shared with Obsidian; ⌘-drag a note onto it to pin, or ⌘-drag a row to reorder. Delete Note… is also in the File menu and the palette (no default shortcut). Delete always confirms and
+Delete…. Bookmarks are also a section at the top of the file sidebar, stored in `.obsidian/bookmarks.json` and shared with Obsidian; drag a note onto it to pin, or drag a row to reorder, holding ⌘ when dropping. Delete Note… is also in the File menu and the palette (no default shortcut). Delete always confirms and
 always goes to the Trash (`NSWorkspace.recycle`), so it can be undone from Finder. A new Untitled
 note is named from its first heading (or first line) when you save or leave it. Afterwards the
 note leaves every pane's history (with collapsed neighbours, so A ✕ A doesn't leave a double step),
@@ -288,7 +288,7 @@ Rename… (File menu, palette, right-click, or Return on a focused file-tree row
 row name in place, Finder-style: the stem is selected (without `.md`), ↩ commits, Esc or an
 empty or unchanged name cancels, clicking away commits, and a collision or illegal character
 keeps the edit and shows an error. If the sidebar is hidden, the old name prompt is used.
-⌘-drag a row (or a multi-selection) onto a folder, a file in that folder, or the empty area at the bottom of the tree (the vault root) to move it; the drop target highlights and a collapsed folder expands after a short hover. A folder cannot land inside itself or a descendant, and a name collision is refused with an error. A click-drag without ⌘ does not start a drag and does not move files. Move to… (⇧⌘M, palette, right-click) opens a folder picker on the ⌘O matcher: type to filter,
+⌘-drag a row (or a multi-selection) onto a folder, a file in that folder, or the empty area at the bottom of the tree (the vault root) to move it; the drop target highlights and a collapsed folder expands after a short hover. A folder cannot land inside itself or a descendant, and a name collision is refused with an error. Dragging without ⌘ shows the drag preview, but the target shows an × and “Hold ⌘” and rejects the drop; hold ⌘ to complete it. Move to… (⇧⌘M, palette, right-click) opens a folder picker on the ⌘O matcher: type to filter,
 ↩ moves, ⇧↩ or the Create row makes the typed folder (nested paths fine) and moves there.
 Folders get both. Links across the vault follow: path links (`[[Folder/Note]]`, with or without
 `.md`) are rewritten to the new path, name links (`[[Note]]`) only when the name changed (or

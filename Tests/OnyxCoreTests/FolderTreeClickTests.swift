@@ -81,11 +81,18 @@ final class TreePointerSessionTests: XCTestCase {
         XCTAssertEqual(t.mouseUp(), .none)
     }
 
-    func testPlainDragDoesNotStartEvenWhenDragIsSupported() {
+    func testPlainDragStartsAfterThresholdWithoutRepeatingClick() {
         var s = TreePointerSession()
         XCTAssertEqual(s.mouseDown(command: false, canDrag: true), .clickNow)
         XCTAssertEqual(s.mouseDragged(distanceSquared: 15), .none)
-        XCTAssertEqual(s.mouseDragged(distanceSquared: 16), .none)
+        XCTAssertEqual(s.mouseDragged(distanceSquared: 16), .startDrag)
+        XCTAssertEqual(s.mouseDragged(distanceSquared: 100), .none)
+        XCTAssertEqual(s.mouseUp(), .none)
+    }
+
+    func testPlainDragWithoutDragSupportDoesNotStart() {
+        var s = TreePointerSession()
+        XCTAssertEqual(s.mouseDown(command: false, canDrag: false), .clickNow)
         XCTAssertEqual(s.mouseDragged(distanceSquared: 100), .none)
         XCTAssertEqual(s.mouseUp(), .none)
     }
@@ -142,7 +149,7 @@ final class SidebarPointerRegressionTests: XCTestCase {
         var s = TreePointerSession()
         _ = s.mouseDown(command: true, canDrag: true)
         _ = s.mouseDragged(distanceSquared: 25)
-        XCTAssertEqual(s.mouseDown(command: false, canDrag: true), .clickNow)
+        XCTAssertEqual(s.mouseDown(command: false, canDrag: false), .clickNow)
         XCTAssertEqual(s.mouseDragged(distanceSquared: 100), .none)
         XCTAssertEqual(s.mouseUp(), .none)
     }

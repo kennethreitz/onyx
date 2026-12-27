@@ -39,6 +39,7 @@ final class SidebarDragTests: XCTestCase {
     private var ws: Workspace!
     private var captured: [[NSDraggingItem]] = []
     private var savedTab: Any?
+    private var commandHeld = true
 
     override func setUp() async throws {
         _ = NSApplication.shared
@@ -60,11 +61,14 @@ final class SidebarDragTests: XCTestCase {
         XCTAssertNotNil(ws.snapshot)
         captured = []
         SidebarDrag.sessionOverride = { [weak self] _, items, _, _ in self?.captured.append(items) }
+        commandHeld = true
+        SidebarDrag.modifierOverride = { [weak self] in self?.commandHeld == true ? .command : [] }
     }
 
     override func tearDown() async throws {
         SidebarDrag.finish(cancelled: true)
         SidebarDrag.sessionOverride = nil
+        SidebarDrag.modifierOverride = nil
         ws.closeVault()
         ws = nil
         try? FileManager.default.removeItem(at: dir)
@@ -115,19 +119,203 @@ final class SidebarDragTests: XCTestCase {
         XCTAssertFalse(ws.dropForbidden, file: file, line: line)
     }
 
-    func testPlainDragDoesNotStartAndPlainClickStillWorks() {
+    func testPlainDragStartsAndPlainClickStillWorks() {
         for commandOnly in [false, true] {
+            captured = []
+            commandHeld = false
             var clicks = 0
             let row = tree("A.md", commandOnly: commandOnly) { _ in clicks += 1 }
+
             row.mouseDown(with: event(.leftMouseDown))
-            row.mouseDragged(with: event(.leftMouseDragged, x: 120))
-            // Pressing Command only after a plain press doesn't turn that press into a drag.
-            row.mouseDragged(with: event(.leftMouseDragged, x: 140, flags: .command))
-            row.mouseUp(with: event(.leftMouseUp, x: 140))
+            row.mouseDragged(with: event(.leftMouseDragged, x: 62))
+            row.mouseUp(with: event(.leftMouseUp, x: 62))
             XCTAssertEqual(clicks, 1)
             XCTAssertTrue(captured.isEmpty)
             assertIdle()
+
+            row.mouseDown(with: event(.leftMouseDown))
+            row.mouseDragged(with: event(.leftMouseDragged, x: 120))
+            row.mouseDragged(with: event(.leftMouseDragged, x: 140))
+            XCTAssertEqual(captured.count, 1)
+            XCTAssertEqual(paths(captured.first ?? []), "A.md")
+            XCTAssertNotNil(captured.first?.first?.imageComponentsProvider)
+            XCTAssertTrue(SidebarDrag.isActive)
+            row.mouseUp(with: event(.leftMouseUp, x: 140))
+            // The file tree opens on mouse-down; other lists open on mouse-up.
+            XCTAssertEqual(clicks, commandOnly ? 1 : 2)
+            SidebarDrag.finish(source: row, cancelled: true)
+            assertIdle()
         }
+    }
+
+    func testPlainDragPreservesMultiSelection() {
+        ws.treeSelection.click("B.md")
+        ws.treeSelection.toggle("C.md")
+        var clicks = 0
+        let b = tree("B.md") { _ in clicks += 1 }
+        b.mouseDown(with: event(.leftMouseDown))
+        XCTAssertEqual(clicks, 0)
+        b.mouseDragged(with: event(.leftMouseDragged, x: 100))
+        XCTAssertEqual(paths(captured.last ?? []), "B.md\nC.md")
+        SidebarDrag.finish(cancelled: true)
+        XCTAssertEqual(clicks, 0)
+
+        b.mouseDown(with: event(.leftMouseDown))
+        b.mouseUp(with: event(.leftMouseUp))
+        XCTAssertEqual(clicks, 1)
+    }
+
+    func testFolderAndRootRequireCommandAtDropAndUpdateWhileHovering() async throws {
+        let a = tree("A.md")
+        a.mouseDown(with: event(.leftMouseDown))
+        a.mouseDragged(with: event(.leftMouseDragged, x: 100))
+        let info = FakeDrag(items: captured[0], source: a)
+        let folder = tree("Folder", folder: true)
+        let file = tree("Folder/D.md")
+
+        commandHeld = false
+        XCTAssertTrue(folder.wantsPeriodicDraggingUpdates())
+        XCTAssertEqual(folder.draggingEntered(info), [])
+        XCTAssertEqual(ws.dropTarget, "Folder")
+        XCTAssertTrue(ws.dropForbidden)
+        XCTAssertEqual(SidebarBlockedFeedback.kind(on: folder), .holdCommand)
+
+        commandHeld = true
+        XCTAssertEqual(folder.draggingUpdated(info), .move)
+        XCTAssertFalse(ws.dropForbidden)
+        XCTAssertNil(SidebarBlockedFeedback.overlay)
+
+        commandHeld = false
+        XCTAssertEqual(folder.draggingUpdated(info), [])
+        XCTAssertTrue(ws.dropForbidden)
+        XCTAssertFalse(folder.prepareForDragOperation(info))
+
+        folder.draggingExited(info)
+        XCTAssertNil(SidebarBlockedFeedback.overlay)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertNil(ws.dropTarget)
+        XCTAssertFalse(ws.dropForbidden)
+
+        // Dropping onto a file targets that file's parent folder.
+        XCTAssertEqual(file.draggingEntered(info), [])
+        XCTAssertEqual(SidebarBlockedFeedback.kind(on: file), .holdCommand)
+        XCTAssertFalse(file.performDragOperation(info))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("A.md").path))
+        XCTAssertNil(SidebarBlockedFeedback.overlay)
+
+        XCTAssertEqual(folder.draggingEntered(info), [])
+        commandHeld = true
+        XCTAssertEqual(folder.draggingUpdated(info), .move)
+        XCTAssertTrue(folder.performDragOperation(info))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("Folder/A.md").path))
+        SidebarDrag.finish(source: a)
+        assertIdle()
+
+        let moved = tree("Folder/A.md", commandOnly: true)
+        moved.mouseDown(with: event(.leftMouseDown))
+        moved.mouseDragged(with: event(.leftMouseDragged, x: 100))
+        let w = ws!
+        var config = TreeClickCatcher(path: "", isFolder: true, dropOnly: true, ws: w, onClick: { _ in })
+        config.onDragHover = { w.treeDragHover(on: $0, isFolder: $1) }
+        config.onDrop = { w.performTreeDrop(on: $0, isFolder: $1) }
+        let root = TreeClickCatcher.Catcher(frame: NSRect(x: 0, y: 0, width: 200, height: 80))
+        root.apply(config)
+        let back = FakeDrag(items: captured.last!, source: moved)
+
+        commandHeld = false
+        XCTAssertEqual(root.draggingEntered(back), [])
+        XCTAssertEqual(ws.dropTarget, "")
+        XCTAssertTrue(ws.dropForbidden)
+        XCTAssertEqual(SidebarBlockedFeedback.kind(on: root), .holdCommand)
+        XCTAssertFalse(root.performDragOperation(back))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("Folder/A.md").path))
+
+        commandHeld = true
+        XCTAssertEqual(root.draggingUpdated(back), .move)
+        XCTAssertNil(SidebarBlockedFeedback.overlay)
+        XCTAssertFalse(ws.dropForbidden)
+        commandHeld = false
+        XCTAssertEqual(root.draggingUpdated(back), [])
+        SidebarDrag.finish(source: moved, cancelled: true)
+        XCTAssertNil(SidebarBlockedFeedback.overlay)
+        assertIdle()
+    }
+
+    func testBookmarkPinningAndReorderingToggleWithCommand() {
+        let first = BookmarkItem.file(path: "A.md", subpath: nil, ctime: 1)
+        let second = BookmarkItem.file(path: "B.md", subpath: nil, ctime: 2)
+        ws.bookmarkStore = BookmarkStore(items: [first, second])
+
+        let row = bookmark(first.id)
+        row.mouseDown(with: event(.leftMouseDown))
+        row.mouseDragged(with: event(.leftMouseDragged, x: 100))
+        XCTAssertEqual(captured.count, 1)
+        let info = FakeDrag(items: captured[0], source: row)
+        var highlighted = false
+        let target = bookmark(nil, armed: { highlighted = $0 })
+
+        commandHeld = false
+        XCTAssertTrue(target.wantsPeriodicDraggingUpdates())
+        XCTAssertEqual(target.draggingEntered(info), [])
+        XCTAssertFalse(highlighted)
+        XCTAssertEqual(SidebarBlockedFeedback.kind(on: target), .holdCommand)
+        XCTAssertFalse(target.prepareForDragOperation(info))
+        XCTAssertFalse(target.performDragOperation(info))
+        XCTAssertEqual(ws.bookmarkStore.items.map(\.id), [first.id, second.id])
+
+        commandHeld = true
+        XCTAssertEqual(target.draggingUpdated(info), .move)
+        XCTAssertTrue(highlighted)
+        XCTAssertNil(SidebarBlockedFeedback.overlay)
+
+        commandHeld = false
+        XCTAssertEqual(target.draggingUpdated(info), [])
+        XCTAssertFalse(highlighted)
+        target.draggingExited(info)
+        XCTAssertNil(SidebarBlockedFeedback.overlay)
+
+        _ = target.draggingEntered(info)
+        commandHeld = true
+        XCTAssertTrue(target.performDragOperation(info))
+        XCTAssertEqual(ws.bookmarkStore.items.map(\.id), [second.id, first.id])
+        SidebarDrag.finish(source: row)
+        assertIdle()
+
+        let c = tree("C.md")
+        c.mouseDown(with: event(.leftMouseDown))
+        c.mouseDragged(with: event(.leftMouseDragged, x: 100))
+        let pin = FakeDrag(items: captured.last!, source: c)
+        commandHeld = false
+        XCTAssertEqual(target.draggingEntered(pin), [])
+        XCTAssertEqual(SidebarBlockedFeedback.kind(on: target), .holdCommand)
+        XCTAssertFalse(target.performDragOperation(pin))
+        XCTAssertEqual(ws.bookmarkStore.items.count, 2)
+
+        commandHeld = true
+        XCTAssertEqual(target.draggingUpdated(pin), .copy)
+        XCTAssertTrue(target.performDragOperation(pin))
+        XCTAssertEqual(ws.bookmarkStore.items.compactMap(\.path), ["B.md", "A.md", "C.md"])
+
+        commandHeld = false
+        _ = target.draggingEntered(pin)
+        SidebarDrag.finish(source: c, cancelled: true)
+        XCTAssertNil(SidebarBlockedFeedback.overlay)
+        assertIdle()
+    }
+
+    func testInvalidFolderDropDoesNotSuggestHoldingCommand() {
+        let folder = tree("Folder", folder: true)
+        folder.mouseDown(with: event(.leftMouseDown))
+        folder.mouseDragged(with: event(.leftMouseDragged, x: 100))
+        let info = FakeDrag(items: captured[0], source: folder)
+        for held in [false, true] {
+            commandHeld = held
+            XCTAssertEqual(folder.draggingUpdated(info), [])
+            XCTAssertEqual(SidebarBlockedFeedback.kind(on: folder), .invalid)
+        }
+        SidebarDrag.finish(cancelled: true)
+        XCTAssertNil(SidebarBlockedFeedback.overlay)
+        assertIdle()
     }
 
     func testCommandClickIsDeferredAndSmallMovementRemainsAClick() {
@@ -226,9 +414,15 @@ final class SidebarDragTests: XCTestCase {
         row.mouseDown(with: event(.leftMouseDown))
         row.mouseDragged(with: event(.leftMouseDragged, x: 100))
         row.mouseUp(with: event(.leftMouseUp, x: 100))
-        XCTAssertTrue(captured.isEmpty)
-        XCTAssertEqual(clicks, 1)
+        XCTAssertEqual(captured.count, 1)
+        XCTAssertEqual(clicks, 0)
+        SidebarDrag.finish(source: row, cancelled: true)
+        captured = []
         assertIdle()
+
+        row.mouseDown(with: event(.leftMouseDown))
+        row.mouseUp(with: event(.leftMouseUp))
+        XCTAssertEqual(clicks, 1)
 
         row.mouseDown(with: event(.leftMouseDown, flags: .command))
         row.mouseUp(with: event(.leftMouseUp))
@@ -386,6 +580,8 @@ final class SidebarDragTests: XCTestCase {
         NSApp.postEvent(plain, atStart: true)
         _ = NSApp.nextEvent(matching: .leftMouseDown, until: Date(), inMode: .default, dequeue: true)
         if NSApp.currentEvent?.type == .leftMouseDown {
+            XCTAssertTrue(other.hitTest(NSPoint(x: 150, y: 60)) === other)
+            other.excludedRect = CGRect(x: 40, y: 0, width: 20, height: 24)
             XCTAssertNil(other.hitTest(NSPoint(x: 150, y: 60)))
         }
     }
@@ -431,11 +627,7 @@ extension SidebarDragTests {
                 NSApp.postEvent(plain, atStart: true)
                 _ = NSApp.nextEvent(matching: .leftMouseDown, until: Date(), inMode: .default, dequeue: true)
                 XCTAssertEqual(NSApp.currentEvent?.type, .leftMouseDown, name)
-                if found.commandOnly {
-                    XCTAssertNil(found.hitTest(point), name)
-                } else {
-                    XCTAssertTrue(found.hitTest(point) === found, name)
-                }
+                XCTAssertTrue(found.hitTest(point) === found, name)
             }
             window.contentView = nil
             window.close()

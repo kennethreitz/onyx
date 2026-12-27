@@ -1198,6 +1198,7 @@ final class Workspace {
     func performTreeDrop(on path: String, isFolder: Bool) {
         defer { endTreeDrag() }
         guard !draggingPaths.isEmpty else { return }
+        guard SidebarDrag.dropCommandHeld else { return }
         if SidebarDrag.isActive && !SidebarDrag.accepts(self) { return }
         let dest = TreeMove.destination(droppingOn: path, targetIsFolder: isFolder)
         switch treeMoveVerdict(toFolder: dest) {

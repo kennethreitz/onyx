@@ -352,8 +352,9 @@ struct BookmarksDropCatcher: NSViewRepresentable {
                 return
             }
             guard onClick != nil else { return }
-            // Bookmark clicks fire on release. Only ⌘ arms a drag.
-            _ = pointer.mouseDown(deferClick: true, canDrag: itemID != nil && SidebarDrag.isCommand(event.modifierFlags))
+            // Bookmark clicks fire on release. Any drag shows a preview;
+            // dropping requires ⌘.
+            _ = pointer.mouseDown(deferClick: true, canDrag: itemID != nil)
             pendingClick = event
             pendingID = itemID
         }
@@ -368,7 +369,7 @@ struct BookmarksDropCatcher: NSViewRepresentable {
             let distance = TreePointerSession.distanceSquared(from: start.locationInWindow, to: event.locationInWindow)
             guard pointer.mouseDragged(distanceSquared: distance) == .startDrag else { return }
             pendingClick = nil
-            guard SidebarDrag.isCommand(start.modifierFlags) else { pointer.cancel(); return }
+            guard !start.modifierFlags.contains(.control) else { pointer.cancel(); return }
             beginReorderDrag(id: id, event: event)
         }
 
@@ -430,11 +431,19 @@ struct BookmarksDropCatcher: NSViewRepresentable {
 
         override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { hover(sender) }
         override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { hover(sender) }
-        override func draggingExited(_ sender: NSDraggingInfo?) { armed = false }
-        override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { canDrop(sender) }
+        override func draggingExited(_ sender: NSDraggingInfo?) {
+            armed = false
+            SidebarBlockedFeedback.clear(from: self)
+        }
+        override func wantsPeriodicDraggingUpdates() -> Bool { true }
+        override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+            canDrop(sender) && (!SidebarDrag.isInternal(sender) || SidebarDrag.dropCommandHeld)
+        }
         override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
             armed = false
+            SidebarBlockedFeedback.clear(from: self)
             guard let ws, acceptsSource(sender) else { return false }
+            guard !SidebarDrag.isInternal(sender) || SidebarDrag.dropCommandHeld else { return false }
             let pb = sender.draggingPasteboard
             if let id = Self.bookmarkID(from: pb) {
                 guard id != itemID else { return false }
@@ -445,20 +454,38 @@ struct BookmarksDropCatcher: NSViewRepresentable {
             ws.bookmarkDropped(paths: paths, parent: parent, before: before)
             return true
         }
-        override func draggingEnded(_ sender: NSDraggingInfo) { armed = false }
+        override func draggingEnded(_ sender: NSDraggingInfo) {
+            armed = false
+            SidebarBlockedFeedback.clear(from: self)
+        }
 
         private func hover(_ sender: NSDraggingInfo) -> NSDragOperation {
-            guard acceptsSource(sender) else { armed = false; return [] }
-            let mask = sender.draggingSourceOperationMask
-            if let id = Self.bookmarkID(from: sender.draggingPasteboard) {
-                let op = id != itemID ? SidebarDrag.preferredOperation(mask, [.move, .generic, .copy]) : []
-                armed = !op.isEmpty
-                return op
+            guard acceptsSource(sender) else {
+                armed = false
+                SidebarBlockedFeedback.clear(from: self)
+                return []
             }
-            let ok = !(items(from: sender.draggingPasteboard)?.isEmpty ?? true)
-            // Pinning doesn't move the file. Accept .move as well so a source
-            // that only offers moving can still pin a note here.
-            let op = ok ? SidebarDrag.preferredOperation(mask, [.copy, .link, .generic, .move]) : []
+            let mask = sender.draggingSourceOperationMask
+            let op: NSDragOperation
+            if let id = Self.bookmarkID(from: sender.draggingPasteboard) {
+                op = id != itemID ? SidebarDrag.preferredOperation(mask, [.move, .generic, .copy]) : []
+                if id == itemID {
+                    armed = false
+                    SidebarBlockedFeedback.show(.invalid, on: self)
+                    return []
+                }
+            } else {
+                let ok = !(items(from: sender.draggingPasteboard)?.isEmpty ?? true)
+                // Pinning doesn't move the file. Accept .move as well so a source
+                // that only offers moving can still pin a note here.
+                op = ok ? SidebarDrag.preferredOperation(mask, [.copy, .link, .generic, .move]) : []
+            }
+            if !op.isEmpty, SidebarDrag.isInternal(sender), !SidebarDrag.dropCommandHeld {
+                armed = false
+                SidebarBlockedFeedback.show(.holdCommand, on: self)
+                return []
+            }
+            SidebarBlockedFeedback.clear(from: self)
             armed = !op.isEmpty
             return op
         }

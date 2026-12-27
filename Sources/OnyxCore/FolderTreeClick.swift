@@ -56,9 +56,9 @@ public enum TreeReveal {
 /// still start after the movement threshold. A regular click fires on mouse-down
 /// (the folder expands immediately) and must not fire again on mouse-up — that
 /// second toggle was a regression that made a folder snap back when you let go.
-/// A plain click is not armed for drag, so a click-drag without ⌘ does not
-/// lift a preview. A ⌘-click is deferred until mouse-up so a ⌘-drag can move
-/// files (or pin a row to Bookmarks) without toggling selection first.
+/// Any press can start a drag and show its preview; the destination accepts
+/// the drop only while ⌘ is held. A ⌘-click is deferred until mouse-up so a
+/// ⌘-drag can move files (or pin a row to Bookmarks) without toggling selection first.
 public struct TreePointerSession: Equatable, Sendable {
     public enum Down: Equatable, Sendable { case clickNow, deferClick }
     public enum Drag: Equatable, Sendable { case startDrag, none }
@@ -75,11 +75,11 @@ public struct TreePointerSession: Equatable, Sendable {
     public init() {}
 
     public mutating func mouseDown(command: Bool, canDrag: Bool) -> Down {
-        mouseDown(deferClick: command && canDrag, canDrag: command && canDrag)
+        mouseDown(deferClick: command && canDrag, canDrag: canDrag)
     }
 
-    /// A deferred click and an enabled drag are separate: a plain bookmark click
-    /// still fires on mouse-up, but cannot start a drag without ⌘.
+    /// A deferred click and an enabled drag are separate: a bookmark click
+    /// fires on mouse-up unless the press became a drag.
     public mutating func mouseDown(deferClick: Bool, canDrag: Bool) -> Down {
         dragging = false
         armed = canDrag
