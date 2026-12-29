@@ -7,11 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-- <kbd>Esc</kbd> closes vault search (<kbd>⇧⌘F</kbd>), in both Text and Meaning modes, and returns focus to the note.
+## [0.2.1] - 2026-12-28
 
 ### Changed
-- <kbd>⌘</kbd>-clicking or middle-clicking an internal link opens the target in a background tab beside the current tab, keeping the current note, scroll position, and focus.
+- <kbd>⌘</kbd>-clicking or middle-clicking an internal link opens the target in a background tab right after the current tab, keeping the current note, scroll position, and focus. This works for wikilinks and internal Markdown links in the Reader and wikilinks in the Editor ([docs](docs/navigation.md)).
+
+### Fixed
+- <kbd>Esc</kbd> closes vault search (<kbd>⇧⌘F</kbd>), in both Text and Meaning modes, and returns focus to the note. This fixes a regression introduced when the left sidebar became always docked.
 
 ## [0.2.0] - 2026-12-27
 
