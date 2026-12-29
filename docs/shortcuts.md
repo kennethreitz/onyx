@@ -6,7 +6,7 @@
 | <kbd>⌘P</kbd> · <kbd>⇧⌘P</kbd> | Command palette |
 | <kbd>⇧⌘O</kbd> | Open vault… |
 | <kbd>⌘K</kbd> | Show or hide the left sidebar (always docked; the selected tab is remembered, defaulting to Files) |
-| <kbd>⇧⌘F</kbd> | Search the vault |
+| <kbd>⇧⌘F</kbd> | Search the vault, by text or by meaning. <kbd>Esc</kbd> closes search and returns focus to the note |
 | <kbd>⌥⇧⌘F</kbd> | Replace in the vault: preview matches, replace selected or all, undo the last replace |
 | <kbd>⌘I</kbd> | Toggle italic (`*…*`, or unwrap `*` / `_`). With no selection, inserts `**` with the caret in between |
 | <kbd>⌥⌘I</kbd> | Show or hide the outline sidebar (always docked, outline only) |

@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 import SwiftUI
 import Observation
 import OnyxCore
@@ -1960,6 +1961,9 @@ final class Workspace {
             return dismissTop()
         case .dismissUnpinnedInspector, .dismissUnpinnedSidebar, .dismissInspector, .leaveFocusMode:
             return dismissTop()
+        case .closeVaultSearch:
+            closeVaultSearch(window: MainWindow.current ?? eventWindow)
+            return true
         case .cancelInlineRename:
             cancelInlineRename()
             return true
@@ -1990,6 +1994,7 @@ final class Workspace {
             treeSelectionConsumes: sidebarVisible && treeSelection.isMulti,
             unpinnedInspector: inspectorVisible && !inspectorPinned,
             unpinnedSidebar: sidebarVisible && !sidebarPinned,
+            vaultSearchVisible: root != nil && sidebarVisible && sidebarTab == .search && !focusMode,
             inspectorVisible: inspectorVisible,
             focusMode: focusMode,
             editorFocused: tv != nil,
@@ -2006,6 +2011,57 @@ final class Workspace {
         if let w = eventWindow, w !== MainWindow.current { return true }
         if MainWindow.current?.attachedSheet != nil { return true }
         return false
+    }
+
+    /// Esc closes vault search even though the sidebar is docked, independent of which
+    /// control has focus. Keep the query so reopening search shows the same results.
+    private func closeVaultSearch(window: NSWindow?) {
+        withAnimation(Motion.layout) { sidebarVisible = false }
+        UserDefaults.standard.set(false, forKey: "onyx.sidebarOpen")
+        guard let w = window else { return }
+        returnFocusToNote(in: w)
+        let path = currentPath
+        let noteMode = mode
+        let searchToken = focusSearch
+        // Let SwiftUI remove the search field without leaving its field editor focused.
+        DispatchQueue.main.async { [weak self, weak w] in
+            guard let self, let w, self.root != nil, self.currentPath == path, self.mode == noteMode,
+                  self.focusSearch == searchToken, !self.sidebarVisible,
+                  self.overlay == .none, !self.finder.visible, self.renamingPath == nil,
+                  w.attachedSheet == nil else { return }
+            if let key = NSApp.keyWindow, key !== w { return }
+            self.returnFocusToNote(in: w)
+        }
+    }
+
+    private func returnFocusToNote(in w: NSWindow) {
+        var target: NSView?
+        if currentPath != nil, !isCanvas, !isBase, !isFile {
+            if mode == .edit, let tv = liveEditor, tv.window === w {
+                target = tv
+            } else if mode == .read, let web = liveReader?.webView, web.window === w {
+                target = web
+            } else {
+                // A split pane may not have updated the live references yet.
+                var stack: [NSView] = w.contentView.map { [$0] } ?? []
+                while let v = stack.popLast() {
+                    if !v.isHiddenOrHasHiddenAncestor {
+                        if mode == .edit, let tv = v as? OnyxTextView, tv.isEditable { target = tv; break }
+                        if mode == .read, let web = v as? WKWebView { target = web; break }
+                    }
+                    stack.append(contentsOf: v.subviews)
+                }
+            }
+        }
+        if let target {
+            if w.firstResponder !== target {
+                // Keep a focused descendant of the reader (WebKit internals) as it is.
+                if let v = w.firstResponder as? NSView, v.isDescendant(of: target) { return }
+                w.makeFirstResponder(target)
+            }
+        } else if RootView.isTextInput(w.firstResponder) {
+            w.makeFirstResponder(nil)
+        }
     }
 
     /// Esc: peel back one floating layer (overlays, then summoned panels).

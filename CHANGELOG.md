@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- <kbd>Esc</kbd> closes vault search (<kbd>⇧⌘F</kbd>), in both Text and Meaning modes, and returns focus to the note.
+
 ### Changed
 - <kbd>⌘</kbd>-clicking or middle-clicking an internal link opens the target in a background tab beside the current tab, keeping the current note, scroll position, and focus.
 

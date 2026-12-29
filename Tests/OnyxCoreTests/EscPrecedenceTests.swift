@@ -122,4 +122,15 @@ final class EscPrecedenceTests: XCTestCase {
         let s = EscSituation(overlayOpen: true, treeSelectionConsumes: true)
         XCTAssertEqual(EscPrecedence.action(s), .dismissOverlay)
     }
+    func testVaultSearchClosesRegardlessOfEditorFocus() {
+        for editing in [false, true] {
+            var s = EscSituation(vaultSearchVisible: true, inspectorVisible: true, editorFocused: editing,
+                                 hasSelectionOrMultiCursor: editing, modeIsEdit: editing)
+            XCTAssertEqual(EscPrecedence.action(s), .closeVaultSearch)
+            s.overlayOpen = true
+            XCTAssertEqual(EscPrecedence.action(s), .dismissOverlay)
+            s.sheetOrAlert = true
+            XCTAssertEqual(EscPrecedence.action(s), .passToSheet)
+        }
+    }
 }

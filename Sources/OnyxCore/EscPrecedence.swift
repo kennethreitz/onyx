@@ -19,6 +19,8 @@ public enum EscAction: String, Equatable, Sendable {
     case clearTreeSelection
     case dismissUnpinnedInspector
     case dismissUnpinnedSidebar
+    /// Vault search (Text or Meaning) in the always-docked left sidebar.
+    case closeVaultSearch
     case dismissInspector
     case leaveFocusMode
     /// A non-empty selection or multiple cursors in the editor; collapse to one caret.
@@ -40,6 +42,7 @@ public struct EscSituation: Equatable, Sendable {
     public var treeSelectionConsumes: Bool
     public var unpinnedInspector: Bool
     public var unpinnedSidebar: Bool
+    public var vaultSearchVisible: Bool
     public var inspectorVisible: Bool
     public var focusMode: Bool
     public var editorFocused: Bool
@@ -57,6 +60,7 @@ public struct EscSituation: Equatable, Sendable {
         treeSelectionConsumes: Bool = false,
         unpinnedInspector: Bool = false,
         unpinnedSidebar: Bool = false,
+        vaultSearchVisible: Bool = false,
         inspectorVisible: Bool = false,
         focusMode: Bool = false,
         editorFocused: Bool = false,
@@ -73,6 +77,7 @@ public struct EscSituation: Equatable, Sendable {
         self.treeSelectionConsumes = treeSelectionConsumes
         self.unpinnedInspector = unpinnedInspector
         self.unpinnedSidebar = unpinnedSidebar
+        self.vaultSearchVisible = vaultSearchVisible
         self.inspectorVisible = inspectorVisible
         self.focusMode = focusMode
         self.editorFocused = editorFocused
@@ -84,7 +89,7 @@ public struct EscSituation: Equatable, Sendable {
 
 /// Precedence for Esc, highest first:
 /// sheet/alert → IME → autocomplete → inline rename → find bar → overlay (switcher, palette, graph, sync log, version history, move-to)
-/// → tree multi-selection → unpinned inspector → unpinned sidebar → docked inspector
+/// → tree multi-selection → unpinned inspector → vault search → unpinned sidebar → docked inspector
 /// → focus mode → collapse selection/multi-cursor → return to reading (editor only, setting on).
 /// Esc in reading view never switches to editing.
 public enum EscPrecedence {
@@ -97,6 +102,7 @@ public enum EscPrecedence {
         if s.overlayOpen { return .dismissOverlay }
         if s.treeSelectionConsumes { return .clearTreeSelection }
         if s.unpinnedInspector { return .dismissUnpinnedInspector }
+        if s.vaultSearchVisible { return .closeVaultSearch }
         if s.unpinnedSidebar { return .dismissUnpinnedSidebar }
         if s.inspectorVisible { return .dismissInspector }
         if s.focusMode { return .leaveFocusMode }
