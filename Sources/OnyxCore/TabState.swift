@@ -19,6 +19,13 @@ public enum TabStrip {
         return (next, insertAt)
     }
 
+    /// Insert immediately after the active tab without selecting the new tab.
+    public static func openInBackground<T>(_ item: T, in tabs: [T], activeIndex: Int) -> (tabs: [T], activeIndex: Int) {
+        let opened = open(item, in: tabs, activeIndex: activeIndex)
+        if tabs.isEmpty { return opened }
+        return (opened.tabs, min(max(activeIndex, 0), tabs.count - 1))
+    }
+
     /// Close the tab at `index`. Returns nil when the pane has 1 or fewer tabs (closing the
     /// last tab is handled at the pane/window level).
     public static func close<T>(in tabs: [T], activeIndex: Int, at index: Int) -> (tabs: [T], activeIndex: Int, closed: T)? {

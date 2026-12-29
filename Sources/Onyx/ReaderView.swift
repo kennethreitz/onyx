@@ -238,13 +238,22 @@ struct ReaderView: NSViewRepresentable {
                 let inNewTab = (body["newTab"] as? Bool) == true
                 if let p = body["path"] as? String, !p.isEmpty, ws.snapshot?.notes[p] != nil || ws.snapshot?.attachments[p] != nil {
                     GraphPreviewController.shared.close()
-                    if let line = body["line"] as? Int {
-                        if inNewTab { ws.openNoteInNewTab(p, line: line) } else { ws.openNote(p, line: line) }
+                    let line = body["line"] as? Int
+                    let h = body["heading"] as? String
+                    if inNewTab {
+                        ws.openNoteInBackgroundTab(p, heading: h, line: line, sourcePane: preview ? nil : paneID)
+                    } else if let line {
+                        ws.openNote(p, line: line)
                     } else {
-                        let h = body["heading"] as? String
-                        if inNewTab { ws.openNoteInNewTab(p, heading: h) } else { ws.openNote(p, heading: h) }
+                        ws.openNote(p, heading: h)
                     }
-                } else if let t = body["target"] as? String { ws.openLink(t, inNewTab: inNewTab) }
+                } else if let t = body["target"] as? String {
+                    if inNewTab {
+                        ws.openLink(t, from: renderedPath, inNewTab: true, background: true, sourcePane: preview ? nil : paneID)
+                    } else {
+                        ws.openLink(t)
+                    }
+                }
             case "preview":
                 if let p = body["path"] as? String, !p.isEmpty, let webView,
                    let x = body["x"] as? Double, let y = body["y"] as? Double,

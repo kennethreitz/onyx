@@ -502,18 +502,22 @@ final class Workspace {
         openNote(path)
     }
 
-    func openLink(_ target: String, from source: String? = nil, inNewTab: Bool = false) {
+    func openLink(_ target: String, from source: String? = nil, inNewTab: Bool = false, background: Bool = false, sourcePane: UUID? = nil) {
         if let url = URL(string: target), OnyxURI.parse(url) != nil {
             OnyxURIHandler.shared.receive(url)
             return
         }
         guard let snap = snapshot else { return }
         let link = NoteParser.makeLink(inner: target, embed: false, range: NSRange())
-        if let p = snap.resolve(link.target, from: source ?? currentPath) {
-            if inNewTab { openNoteInNewTab(p, heading: link.heading) }
+        let origin = source ?? sourcePane.flatMap { id in panes.first(where: { $0.id == id })?.path } ?? currentPath
+        if let p = snap.resolve(link.target, from: origin) {
+            if inNewTab && background { openNoteInBackgroundTab(p, heading: link.heading, sourcePane: sourcePane) }
+            else if inNewTab { openNoteInNewTab(p, heading: link.heading) }
             else { openNote(p, heading: link.heading) }
         } else if !link.target.isEmpty {
-            if inNewTab { createNoteInNewTab(named: link.target) }
+            if inNewTab && background && currentPath != nil {
+                _ = createNote(named: link.target, folder: newNoteFolder(contextual: ""), backgroundTab: true, sourcePane: sourcePane)
+            } else if inNewTab { createNoteInNewTab(named: link.target) }
             else { createNote(named: link.target, folder: newNoteFolder(contextual: "")) }   // like Obsidian: clicking an unresolved link creates it
         }
     }
@@ -758,7 +762,7 @@ final class Workspace {
     // MARK: Creating
 
     @discardableResult
-    func createNote(named rawName: String, folder: String) -> String? {
+    func createNote(named rawName: String, folder: String, backgroundTab: Bool = false, sourcePane: UUID? = nil) -> String? {
         var name = rawName.trimmingCharacters(in: .whitespaces)
         if name.isEmpty { name = "Untitled" }
         name = name.replacingOccurrences(of: ":", with: "-")
@@ -771,6 +775,10 @@ final class Workspace {
         }
         let title = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         guard write("# \(title)\n\n", to: path, create: true) else { return nil }
+        if backgroundTab {
+            openNoteInBackgroundTab(path, sourcePane: sourcePane)
+            return path
+        }
         openNote(path)
         mode = .edit
         return path
@@ -2542,6 +2550,43 @@ extension Workspace {
         panes[focusedPane].history = history
         panes[focusedPane].historyIndex = historyIndex
         syncOutlineTop()
+        persistSplitLayout()
+    }
+
+    /// Add a tab beside the active one while leaving the live note, scroll position, and focus alone.
+    func openNoteInBackgroundTab(_ path: String, heading: String? = nil, line: Int? = nil, sourcePane: UUID? = nil) {
+        guard let snap = snapshot else { return }
+        let exists = snap.notes[path] != nil
+            || (path.isCanvasPath && snap.canvases[path] != nil)
+            || (path.isBasePath && snap.bases[path] != nil)
+            || (path.opensInFileView && root.map { snap.attachments[path] != nil || FileManager.default.fileExists(atPath: $0.appendingPathComponent(path).path) } == true)
+        guard exists else { return }
+        if currentPath == nil {
+            if let line { openNote(path, line: line) }
+            else { openNote(path, heading: heading) }
+            return
+        }
+        ensurePrimaryPane()
+        let pi = sourcePane.flatMap { id in panes.firstIndex(where: { $0.id == id }) } ?? focusedPane
+        guard panes.indices.contains(pi), !panes[pi].isGraph else { return }
+        var top = 0.0
+        if let line {
+            top = Double(max(0, line - 1))
+        } else if let heading, let note = snap.notes[path],
+                  let h = note.summary.headings.first(where: { $0.text.lowercased() == heading.lowercased() }) {
+            top = Double(h.line)
+        }
+        let content = path == currentPath ? text : contentForPane(path)
+        var tab = NoteTab(
+            id: UUID(), path: path, text: content, mode: .read,
+            history: [NavEntry(place: .note(path), top: top, mode: .read)],
+            historyIndex: 0, top: top
+        )
+        if path.opensInFileView { tab.text = "" }
+        if pi == focusedPane { captureFocused() }
+        let result = TabStrip.openInBackground(tab, in: panes[pi].tabs, activeIndex: panes[pi].activeTabIndex)
+        panes[pi].tabs = result.tabs
+        panes[pi].activeTabIndex = result.activeIndex
         persistSplitLayout()
     }
 

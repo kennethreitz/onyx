@@ -134,6 +134,14 @@ final class OnyxTextView: NSTextView {
         super.mouseDown(with: event)
     }
 
+    override func otherMouseUp(with event: NSEvent) {
+        if event.buttonNumber == 2, let target = wikilinkHit(at: convert(event.locationInWindow, from: nil))?.target {
+            onFollowLink(target)
+            return
+        }
+        super.otherMouseUp(with: event)
+    }
+
     // ⌘-hover over a [[link]] shows the same preview card the reader shows on hover.
     var onPreview: (_ target: String?, _ rect: NSRect) -> Void = { _, _ in }
     private var previewRange: NSRange?
@@ -636,7 +644,10 @@ struct EditorView: NSViewRepresentable {
         tv.fieldSuggest = { [weak ws] part, q in ws?.fieldSuggestions(part, q) ?? [] }
         tv.tagSuggest = { [weak ws] q in ws?.tagSuggestions(q) ?? [] }
         tv.onOpenTag = { [weak ws] t in ws?.revealTag(t) }
-        tv.onFollowLink = { [weak ws] t in GraphPreviewController.shared.close(); ws?.openLink(t) }
+        tv.onFollowLink = { [weak ws, weak c = context.coordinator] t in
+            GraphPreviewController.shared.close()
+            ws?.openLink(t, inNewTab: true, background: true, sourcePane: c?.parent.paneID)
+        }
         tv.onExtract = { [weak ws] in ws?.beginExtract() }
         tv.vaultRoot = { [weak ws] in ws?.root }
         tv.smartIndentList = { [weak ws] in
