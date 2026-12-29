@@ -277,7 +277,7 @@ struct ObsidianSyncSettings: View {
                 }
                 Button { Task { await refresh() } } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.borderless).help("Refresh")
             }
-            if let v = chosen, v.password == nil {
+            if let v = chosen, v.needsEncryptionPassword {
                 SecureField("Encryption password", text: $vaultPassword, prompt: Text("Vault end-to-end password"))
             }
             TextField("Device name", text: $deviceName)
@@ -286,7 +286,7 @@ struct ObsidianSyncSettings: View {
                     .font(.system(size: 11)).foregroundStyle(Color.faint)
                 Spacer()
                 Button("Preview…") { Task { await preview() } }
-                    .disabled(chosen == nil || (chosen?.password == nil && vaultPassword.isEmpty) || busy != nil)
+                    .disabled(chosen == nil || (chosen?.needsEncryptionPassword == true && vaultPassword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || busy != nil)
             }
         }
     }
@@ -354,7 +354,10 @@ struct ObsidianSyncSettings: View {
         await run("Checking the password and comparing files…") {
             let salt = v.salt ?? ""
             let version = v.encryption_version ?? 0
-            let pw = v.password ?? vaultPassword
+            let pw = v.encryptionPassword(typed: vaultPassword)
+            guard !pw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ObsidianAPI.APIError(message: "Enter the vault’s encryption password.")
+            }
             let key = try await Task.detached { try ObsidianCrypto.deriveVaultKey(password: pw, salt: salt) }.value
             let crypto = try ObsidianCrypto.provider(version: version, key: key, salt: salt)
             try await account.api.access(token: token, vaultID: v.id, keyhash: crypto.keyHash, host: v.host, encryptionVersion: version)

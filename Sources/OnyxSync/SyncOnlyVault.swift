@@ -42,8 +42,8 @@ public struct SyncOnlyVaults: Sendable {
                               deviceName: String, accountEmail: String) async throws -> (binding: SyncBinding, key: [UInt8]) {
         let salt = v.salt ?? ""
         let version = v.encryption_version ?? 0
-        let pw = v.password ?? password
-        guard !pw.isEmpty else { throw ObsidianAPI.APIError(message: "Enter the vault’s encryption password.") }
+        let pw = v.encryptionPassword(typed: password)
+        guard !pw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ObsidianAPI.APIError(message: "Enter the vault’s encryption password.") }
         let key = try await Task.detached(priority: .userInitiated) { try ObsidianCrypto.deriveVaultKey(password: pw, salt: salt) }.value
         let crypto = try ObsidianCrypto.provider(version: version, key: key, salt: salt)
         try await api.access(token: token, vaultID: v.id, keyhash: crypto.keyHash, host: v.host, encryptionVersion: version)
