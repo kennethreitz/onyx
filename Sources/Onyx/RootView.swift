@@ -708,6 +708,11 @@ struct RootView: View {
             case .scrollWheel:
                 guard ws.overlay == .none, !ws.isCanvas, !ws.isFile, e.phase == .began, NSEvent.isSwipeTrackingFromScrollEventsEnabled,
                       abs(e.scrollingDeltaX) > abs(e.scrollingDeltaY) * 2, ws.canGoBack || ws.canGoForward else { return e }
+                // A wide diagram, table, or code block under the pointer should
+                // scroll sideways. Only start Back/Forward tracking when that
+                // element cannot move further in this direction, or when the
+                // pointer is not over one.
+                if ReaderHScrollRegistry.shared.contentCanScroll(e) { return e }
                 var fired = false
                 e.trackSwipeEvent(options: [.lockDirection, .clampGestureAmount],
                                   dampenAmountThresholdMin: ws.canGoForward ? -1 : 0, max: ws.canGoBack ? 1 : 0) { amount, phase, complete, _ in

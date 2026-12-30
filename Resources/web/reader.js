@@ -1923,4 +1923,53 @@
     window.scrollTo(0, drag.s + (e.clientY - drag.y) * m.max / Math.max(1, m.vh - m.h - 4));
   });
   window.addEventListener('mouseup', () => { if (drag) { drag = null; show(false); } });
+
+  // Tell the native Back/Forward swipe monitor which parts of the page can
+  // scroll sideways, so a horizontal trackpad scroll over a wide diagram,
+  // table, or code block reaches that element instead of being swallowed.
+  (function reportHorizontalScrollers() {
+    let queued = false;
+    let last = '';
+    function collect() {
+      const items = [];
+      if (!document.body) return items;
+      const nodes = document.body.querySelectorAll('*');
+      for (const el of nodes) {
+        const ox = getComputedStyle(el).overflowX;
+        if (ox !== 'auto' && ox !== 'scroll' && ox !== 'overlay') continue;
+        const max = el.scrollWidth - el.clientWidth;
+        if (max <= 1) continue;
+        let box = el;
+        const parent = el.parentElement;
+        if (el.classList.contains('onyx-scroll') && parent && parent.matches('.table-wide, .mermaid-wide')) box = parent;
+        const r = box.getBoundingClientRect();
+        if (r.width < 1 || r.height < 1) continue;
+        if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) continue;
+        items.push({ x: r.left, y: r.top, w: r.width, h: r.height, left: el.scrollLeft, max: max });
+      }
+      return items;
+    }
+    function send() {
+      queued = false;
+      const items = collect();
+      const key = JSON.stringify(items);
+      if (key === last) return;
+      last = key;
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.onyx) window.webkit.messageHandlers.onyx.postMessage({ type: 'hscroll', items: items });
+    }
+    function queue() {
+      if (queued) return;
+      queued = true;
+      setTimeout(send, 40);
+    }
+    document.addEventListener('scroll', queue, { passive: true, capture: true });
+    window.addEventListener('resize', queue);
+    window.addEventListener('load', queue);
+    if (window.MutationObserver) {
+      const mo = new MutationObserver(queue);
+      mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+    }
+    queue();
+  })();
+
 })();

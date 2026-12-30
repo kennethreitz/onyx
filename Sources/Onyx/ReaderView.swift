@@ -97,6 +97,7 @@ struct ReaderView: NSViewRepresentable {
         wv.navigationDelegate = context.coordinator
         wv.allowsMagnification = false
         context.coordinator.webView = wv
+        ReaderHScrollRegistry.shared.add(context.coordinator)
         context.coordinator.handler = handler
         wv.load(URLRequest(url: URL(string: "onyx://app/web/reader.html")!))
         return wv
@@ -168,6 +169,7 @@ struct ReaderView: NSViewRepresentable {
         var startLine: Double = 0
         var scrollHandled: Int?
         var lastLayoutWidth: CGFloat = 0
+        var hscrollRegions: [ReaderHScrollRegion] = []
         var foldable = true
         var renderedDiff: [NoteDiff.RichBlock]?
         var onDiffExpand: ((Int) -> Void)?
@@ -232,8 +234,10 @@ struct ReaderView: NSViewRepresentable {
             // Only the reader page itself, never an <iframe> a note embeds (which also sees the handler).
             guard message.frameInfo.isMainFrame,
                   let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
-            if preview, !["open", "url", "tag"].contains(type) { return }   // a preview only navigates
+            if preview, !["open", "url", "tag", "hscroll"].contains(type) { return }   // a preview only navigates
             switch type {
+            case "hscroll":
+                hscrollRegions = ReaderHScrollRegistry.regions(from: body["items"])
             case "open":
                 let inNewTab = (body["newTab"] as? Bool) == true
                 if let p = body["path"] as? String, !p.isEmpty, ws.snapshot?.notes[p] != nil || ws.snapshot?.attachments[p] != nil {
