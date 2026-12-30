@@ -72,7 +72,7 @@ struct TabStripView: View {
                     Button { ws.newTab(inPane: paneIndex) } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(addHover ? Color.ink : Color.faint)
+                            .foregroundStyle(addHover ? Color.ink : Color.control)
                             .frame(width: 22, height: 22)
                             .background(RoundedRectangle(cornerRadius: Radius.small).fill(Color.ink.opacity(addHover ? 0.06 : 0)))
                     }
@@ -201,7 +201,7 @@ private struct TabPillView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(closeHover ? Color.ink : Color.faint)
+                    .foregroundStyle(closeHover ? Color.ink : Color.control)
                     .frame(width: 15, height: 15)
                     .background(RoundedRectangle(cornerRadius: Radius.small).fill(Color.ink.opacity(closeHover ? 0.08 : 0)))
             }
