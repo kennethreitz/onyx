@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-29
+
+### Fixed
+- Connecting an end-to-end encrypted Obsidian Sync vault now shows the encryption password field when the vault list returns a missing, null, empty, or whitespace-only password, both in **Connect Obsidian Sync Vault…** and in Settings ▸ Sync. The connect and Preview buttons stay disabled until a password is typed ([#9](https://github.com/kennethreitz/onyx/issues/9)).
+
 ## [0.2.1] - 2026-12-28
 
 ### Changed
