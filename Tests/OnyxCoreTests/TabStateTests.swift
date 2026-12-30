@@ -91,6 +91,57 @@ final class TabStateTests: XCTestCase {
         XCTAssertEqual(r3.tabs[r3.activeIndex], "B")
     }
 
+    func testDragThresholdIgnoresTinyMovement() {
+        XCTAssertFalse(TabStrip.dragExceedsThreshold(dx: 1, dy: 1))
+        XCTAssertFalse(TabStrip.dragExceedsThreshold(dx: 4.9, dy: 0))
+        XCTAssertTrue(TabStrip.dragExceedsThreshold(dx: 5, dy: 0))
+        XCTAssertTrue(TabStrip.dragExceedsThreshold(dx: 0, dy: -6))
+        XCTAssertTrue(TabStrip.dragExceedsThreshold(dx: 4, dy: 4))
+    }
+
+    func testInsertionSlotUsesTabMidpoints() {
+        let mids = [40.0, 120.0, 200.0]
+        XCTAssertEqual(TabStrip.insertionSlot(pointerX: 0, midpoints: mids), 0)
+        XCTAssertEqual(TabStrip.insertionSlot(pointerX: 39, midpoints: mids), 0)
+        XCTAssertEqual(TabStrip.insertionSlot(pointerX: 40, midpoints: mids), 1)
+        XCTAssertEqual(TabStrip.insertionSlot(pointerX: 119, midpoints: mids), 1)
+        XCTAssertEqual(TabStrip.insertionSlot(pointerX: 150, midpoints: mids), 2)
+        XCTAssertEqual(TabStrip.insertionSlot(pointerX: 400, midpoints: mids), 3)
+        XCTAssertEqual(TabStrip.insertionSlot(pointerX: 10, midpoints: []), 0)
+    }
+
+    func testDestinationIndexFromInsertionSlot() {
+        // Gaps beside the dragged tab leave the order unchanged.
+        XCTAssertNil(TabStrip.destinationIndex(from: 1, insertionSlot: 1, count: 4))
+        XCTAssertNil(TabStrip.destinationIndex(from: 1, insertionSlot: 2, count: 4))
+        // Drop before the first tab.
+        XCTAssertEqual(TabStrip.destinationIndex(from: 2, insertionSlot: 0, count: 4), 0)
+        // Drop into the gap before the last tab, moving right.
+        XCTAssertEqual(TabStrip.destinationIndex(from: 0, insertionSlot: 3, count: 4), 2)
+        // Drop after the last tab.
+        XCTAssertEqual(TabStrip.destinationIndex(from: 0, insertionSlot: 4, count: 4), 3)
+        // Out of range.
+        XCTAssertNil(TabStrip.destinationIndex(from: 4, insertionSlot: 0, count: 4))
+        XCTAssertNil(TabStrip.destinationIndex(from: 0, insertionSlot: 5, count: 4))
+        XCTAssertNil(TabStrip.destinationIndex(from: 0, insertionSlot: 0, count: 0))
+    }
+
+    func testDroppingIntoSlotKeepsTheActiveTabActive() {
+        // [A B C D], active C (index 2). Drag A to the end (slot 4).
+        let tabs = ["A", "B", "C", "D"]
+        let dest = TabStrip.destinationIndex(from: 0, insertionSlot: 4, count: tabs.count)!
+        let moved = TabStrip.reorder(in: tabs, activeIndex: 2, from: 0, to: dest)
+        XCTAssertEqual(moved.tabs, ["B", "C", "D", "A"])
+        XCTAssertEqual(moved.tabs[moved.activeIndex], "C")
+
+        // Drag the active tab D (index 3) to the front (slot 0).
+        let dest2 = TabStrip.destinationIndex(from: 3, insertionSlot: 0, count: tabs.count)!
+        let moved2 = TabStrip.reorder(in: tabs, activeIndex: 3, from: 3, to: dest2)
+        XCTAssertEqual(moved2.tabs, ["D", "A", "B", "C"])
+        XCTAssertEqual(moved2.activeIndex, 0)
+        XCTAssertEqual(moved2.tabs[moved2.activeIndex], "D")
+    }
+
     func testSteppedIndexWraps() {
         XCTAssertEqual(TabStrip.steppedIndex(current: 0, count: 3, step: 1), 1)
         XCTAssertEqual(TabStrip.steppedIndex(current: 2, count: 3, step: 1), 0)

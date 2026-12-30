@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Dragging a tab to reorder it now shows an insertion line where it will land, and the dragged tab follows the pointer. The tab moves only when you drop it, and a movement smaller than 5 points stays a click, so selecting, closing, and middle-clicking tabs are unchanged. The active tab stays active after the drop.
+
 ## [0.2.2] - 2026-12-29
 
 ### Fixed

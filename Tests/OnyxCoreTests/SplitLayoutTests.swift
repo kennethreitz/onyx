@@ -176,4 +176,82 @@ final class SplitLayoutTests: XCTestCase {
         XCTAssertEqual(clean.panes[0].activeTab, 1)
         XCTAssertEqual(clean.panes[0].path, "Notes/A.md")
     }
+
+    func testReorderedTabOrderSurvivesEncodeAndRestore() {
+        // User dragged C in front of A, and B stayed active.
+        let layout = SplitLayout(
+            axis: .vertical,
+            ratios: [1],
+            panes: [
+                SplitLayout.Pane(tabs: [
+                    SplitLayout.Tab(path: "C.md"),
+                    SplitLayout.Tab(path: "A.md"),
+                    SplitLayout.Tab(path: "B.md"),
+                ], activeTab: 2),
+            ],
+            focused: 0
+        )
+        let decoded = SplitLayout.decode(layout.encoded()!)!
+        XCTAssertEqual(decoded.panes[0].tabs.map(\.path), ["C.md", "A.md", "B.md"])
+        XCTAssertEqual(decoded.panes[0].activeTab, 2)
+        let restored = decoded.sanitized(existing: { _ in true }, total: 1000)!
+        XCTAssertEqual(restored.panes[0].tabs.map(\.path), ["C.md", "A.md", "B.md"])
+        XCTAssertEqual(restored.panes[0].activeTab, 2)
+        XCTAssertEqual(restored.panes[0].path, "B.md")
+    }
+
+    func testRestoreSkipsMissingTabsAndKeepsActiveNote() {
+        let layout = SplitLayout(
+            axis: .horizontal,
+            ratios: [0.4, 0.6],
+            panes: [
+                SplitLayout.Pane(tabs: [
+                    SplitLayout.Tab(path: "Gone.md"),
+                    SplitLayout.Tab(path: "A.md"),
+                    SplitLayout.Tab(path: "B.md"),
+                ], activeTab: 2),
+                SplitLayout.Pane(tabs: [
+                    SplitLayout.Tab(path: "C.md"),
+                    SplitLayout.Tab(path: "Missing.md"),
+                    SplitLayout.Tab(path: "D.md"),
+                ], activeTab: 1),
+            ],
+            focused: 1
+        )
+        let decoded = SplitLayout.decode(layout.encoded()!)!
+        let restored = decoded.sanitized(existing: { ["A.md", "B.md", "C.md", "D.md"].contains($0) }, total: 1200)!
+        XCTAssertEqual(restored.panes.count, 2)
+        XCTAssertEqual(restored.panes[0].tabs.map(\.path), ["A.md", "B.md"])
+        XCTAssertEqual(restored.panes[0].tabs[restored.panes[0].activeTab].path, "B.md")
+        // The active tab of pane 1 was deleted, so the nearest surviving tab before it stays active.
+        XCTAssertEqual(restored.panes[1].tabs.map(\.path), ["C.md", "D.md"])
+        XCTAssertEqual(restored.panes[1].tabs[restored.panes[1].activeTab].path, "C.md")
+        XCTAssertEqual(restored.focused, 1)
+        XCTAssertEqual(restored.axis, .horizontal)
+    }
+
+    func testRestoreDropsAPaneWhoseTabsAreAllMissing() {
+        let layout = SplitLayout(
+            axis: .vertical,
+            ratios: [0.5, 0.5],
+            panes: [
+                SplitLayout.Pane(tabs: [
+                    SplitLayout.Tab(path: "Gone.md"),
+                    SplitLayout.Tab(path: "AlsoGone.md"),
+                ], activeTab: 1),
+                SplitLayout.Pane(tabs: [
+                    SplitLayout.Tab(path: "Keep.md"),
+                    SplitLayout.Tab(path: "Other.md"),
+                ], activeTab: 1),
+            ],
+            focused: 0
+        )
+        let restored = layout.sanitized(existing: { $0 == "Keep.md" || $0 == "Other.md" }, total: 1000)!
+        XCTAssertEqual(restored.panes.count, 1)
+        XCTAssertEqual(restored.panes[0].tabs.map(\.path), ["Keep.md", "Other.md"])
+        XCTAssertEqual(restored.panes[0].activeTab, 1)
+        XCTAssertEqual(restored.focused, 0)
+        XCTAssertEqual(restored.ratios, [1])
+    }
+
 }

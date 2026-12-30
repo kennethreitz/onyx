@@ -93,6 +93,31 @@ public enum TabStrip {
         return (next, newActive)
     }
 
+    /// Drag distance (points) before a press on a tab becomes a reorder drag.
+    /// Smaller movements stay clicks, so selecting, closing, and middle-clicking still work.
+    public static let reorderDragThreshold: Double = 5
+
+    public static func dragExceedsThreshold(dx: Double, dy: Double, threshold: Double = reorderDragThreshold) -> Bool {
+        (dx * dx + dy * dy) >= threshold * threshold
+    }
+
+    /// Insertion slot (0...count, the gap before tab slot) for a pointer x, given each tab's midpoint
+    /// in strip order. Before a tab's midpoint inserts ahead of it; past the last midpoint appends.
+    public static func insertionSlot(pointerX: Double, midpoints: [Double]) -> Int {
+        for (i, mid) in midpoints.enumerated() where pointerX < mid {
+            return i
+        }
+        return midpoints.count
+    }
+
+    /// Destination index for reorder when the tab at source is dropped into gap slot.
+    /// Returns nil when the drop leaves the order unchanged (the gaps on either side of the dragged tab).
+    public static func destinationIndex(from source: Int, insertionSlot slot: Int, count: Int) -> Int? {
+        guard count > 0, (0..<count).contains(source), (0...count).contains(slot) else { return nil }
+        if slot == source || slot == source + 1 { return nil }
+        return slot > source ? slot - 1 : slot
+    }
+
     /// Cycle tab index by `step` (+1 next, -1 previous) with wrap-around.
     public static func steppedIndex(current: Int, count: Int, step: Int) -> Int {
         guard count > 0 else { return 0 }

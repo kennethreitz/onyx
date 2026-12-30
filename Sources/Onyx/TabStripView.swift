@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 import OnyxCore
 
 /// Per-pane horizontal tab strip. Auto-hidden completely when the pane has only 1 tab.
@@ -11,8 +10,15 @@ struct TabStripView: View {
     let isFocusedPane: Bool
     var topInset: CGFloat = 0
 
-    @State private var draggingTabID: UUID? = nil
     @State private var addHover = false
+    /// Tab currently being dragged to a new position, if the drag passed the threshold.
+    @State private var draggingTabID: UUID? = nil
+    /// Gap (0...count) where the dragged tab would land.
+    @State private var insertionSlot: Int? = nil
+    @State private var tabFrames: [UUID: CGRect] = [:]
+    @State private var dragTranslation: CGFloat = 0
+
+    private static let stripSpace = "onyxTabStrip"
 
     var body: some View {
         if TabStrip.shouldShowTabBar(tabCount: pane.tabs.count) {
@@ -33,20 +39,25 @@ struct TabStripView: View {
                                         isDragging: draggingTabID == tab.id
                                     )
                                     .id(tab.id)
-                                    .onDrag {
-                                        draggingTabID = tab.id
-                                        return NSItemProvider(object: ("onyx-tab:" + pane.id.uuidString + ":" + tab.id.uuidString) as NSString)
-                                    }
-                                    .onDrop(of: [.plainText], delegate: TabReorderDropDelegate(
-                                        targetTabID: tab.id,
-                                        paneIndex: paneIndex,
-                                        ws: ws,
-                                        draggingTabID: $draggingTabID
-                                    ))
+                                    .background(
+                                        GeometryReader { geo in
+                                            Color.clear.preference(
+                                                key: TabFramePreferenceKey.self,
+                                                value: [tab.id: geo.frame(in: .named(Self.stripSpace))]
+                                            )
+                                        }
+                                    )
+                                    .offset(x: draggingTabID == tab.id ? dragTranslation : 0)
+                                    .zIndex(draggingTabID == tab.id ? 1 : 0)
+                                    .simultaneousGesture(reorderGesture(for: tab.id))
                                 }
                             }
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
+                            .coordinateSpace(name: Self.stripSpace)
+                            .overlay(alignment: .topLeading) { insertionIndicator }
+                            .onPreferenceChange(TabFramePreferenceKey.self) { tabFrames = $0 }
+                            .animation(Motion.layout, value: pane.tabs.map(\.id))
                         }
                         .scrollContentBackground(.hidden)
                         .hideTabScrollEdgeEffect()
@@ -76,6 +87,71 @@ struct TabStripView: View {
             .padding(.top, topInset)
             .background(Color.paper)
         }
+    }
+
+    /// Pointer drag within this pane's strip. Uses a local gesture rather than a pasteboard drag,
+    /// so sidebar note drags (which need Command held to drop) are unaffected.
+    private func reorderGesture(for tabID: UUID) -> some Gesture {
+        DragGesture(minimumDistance: CGFloat(TabStrip.reorderDragThreshold), coordinateSpace: .named(Self.stripSpace))
+            .onChanged { value in
+                guard pane.tabs.count > 1,
+                      TabStrip.dragExceedsThreshold(dx: Double(value.translation.width), dy: Double(value.translation.height)) else { return }
+                if draggingTabID == nil { draggingTabID = tabID }
+                guard draggingTabID == tabID else { return }
+                dragTranslation = value.translation.width
+                let slot = TabStrip.insertionSlot(pointerX: Double(value.location.x), midpoints: orderedMidpoints())
+                let source = pane.tabs.firstIndex(where: { $0.id == tabID })
+                let moves = source.flatMap { TabStrip.destinationIndex(from: $0, insertionSlot: slot, count: pane.tabs.count) } != nil
+                let shown = moves ? slot : nil
+                if shown != insertionSlot {
+                    withAnimation(Motion.quick) { insertionSlot = shown }
+                }
+            }
+            .onEnded { value in
+                defer {
+                    withAnimation(Motion.quick) {
+                        draggingTabID = nil
+                        insertionSlot = nil
+                        dragTranslation = 0
+                    }
+                }
+                guard draggingTabID == tabID,
+                      TabStrip.dragExceedsThreshold(dx: Double(value.translation.width), dy: Double(value.translation.height)),
+                      ws.panes.indices.contains(paneIndex) else { return }
+                let tabs = ws.panes[paneIndex].tabs
+                guard let source = tabs.firstIndex(where: { $0.id == tabID }) else { return }
+                let slot = TabStrip.insertionSlot(pointerX: Double(value.location.x), midpoints: orderedMidpoints())
+                guard let destination = TabStrip.destinationIndex(from: source, insertionSlot: slot, count: tabs.count) else { return }
+                withAnimation(Motion.layout) {
+                    ws.reorderTab(from: source, to: destination, inPane: paneIndex)
+                }
+            }
+    }
+
+    private func orderedMidpoints() -> [Double] {
+        pane.tabs.map { tab in
+            guard let f = tabFrames[tab.id] else { return Double.infinity }
+            return Double(f.midX)
+        }
+    }
+
+    @ViewBuilder private var insertionIndicator: some View {
+        if let slot = insertionSlot, let x = indicatorX(for: slot) {
+            RoundedRectangle(cornerRadius: 1)
+                .fill(Color.cursorBlue)
+                .frame(width: 2, height: 20)
+                .offset(x: x - 1, y: 4)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+        }
+    }
+
+    private func indicatorX(for slot: Int) -> CGFloat? {
+        let frames = pane.tabs.compactMap { tabFrames[$0.id] }
+        guard frames.count == pane.tabs.count, !frames.isEmpty else { return nil }
+        if slot <= 0 { return frames[0].minX - 1.5 }
+        if slot >= frames.count { return frames[frames.count - 1].maxX + 1.5 }
+        return (frames[slot - 1].maxX + frames[slot].minX) / 2
     }
 }
 
@@ -171,35 +247,11 @@ private struct TabPillView: View {
     }
 }
 
-/// Reorder tabs within the same pane via drag-and-drop without interfering with sidebar note drags.
-private struct TabReorderDropDelegate: DropDelegate {
-    let targetTabID: UUID
-    let paneIndex: Int
-    let ws: Workspace
-    @Binding var draggingTabID: UUID?
-
-    func dropEntered(info: DropInfo) {
-        guard let draggingID = draggingTabID, draggingID != targetTabID else { return }
-        guard ws.panes.indices.contains(paneIndex) else { return }
-        let tabs = ws.panes[paneIndex].tabs
-        guard let from = tabs.firstIndex(where: { $0.id == draggingID }),
-              let to = tabs.firstIndex(where: { $0.id == targetTabID }) else { return }
-        withAnimation(Motion.quick) {
-            ws.reorderTab(from: from, to: to, inPane: paneIndex)
-        }
+private struct TabFramePreferenceKey: PreferenceKey {
+    static var defaultValue: [UUID: CGRect] = [:]
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        guard draggingTabID != nil else { return DropProposal(operation: .forbidden) }
-        return DropProposal(operation: .move)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        draggingTabID = nil
-        return true
-    }
-
-    func dropExited(info: DropInfo) {}
 }
 
 /// Passes normal left/right clicks through while intercepting middle-click (button 2) to close a tab.
