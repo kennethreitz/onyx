@@ -51,7 +51,7 @@ struct SyncConnectScreen: View {
                             Text(v.name + (v.isShared ? " (shared)" : "") + (local ? " — on this device" : "")).tag(v.id)
                         }
                     }
-                    if let v = chosen, v.password == nil {
+                    if let v = chosen, v.needsEncryptionPassword {
                         SecureField("Encryption password", text: $vaultPassword)
                     }
                     TextField("Device name", text: $deviceName)
@@ -63,7 +63,7 @@ struct SyncConnectScreen: View {
                 }
                 Section {
                     Button(existing == nil ? "Create Local Copy and Sync" : "Reconnect and Sync") { Task { await connect() } }
-                        .disabled(chosen == nil || (chosen?.password == nil && vaultPassword.isEmpty) || busy != nil)
+                        .disabled(chosen == nil || (chosen?.needsEncryptionPassword == true && vaultPassword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || busy != nil)
                 }
             }
             if let busy { Section { HStack { ProgressView(); Text(busy).foregroundStyle(.secondary) } } }
@@ -95,7 +95,11 @@ struct SyncConnectScreen: View {
     func connect() async {
         guard let v = chosen, let token = account.token else { return }
         await run("Checking the password…") {
-            let r = try await SyncOnlyVaults.unlock(api: account.api, token: token, vault: v, password: vaultPassword,
+            let pw = v.encryptionPassword(typed: vaultPassword)
+            guard !pw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ObsidianAPI.APIError(message: "Enter the vault’s encryption password.")
+            }
+            let r = try await SyncOnlyVaults.unlock(api: account.api, token: token, vault: v, password: pw,
                                                     deviceName: deviceName, accountEmail: account.email)
             let mv = try account.syncOnly.connect(binding: r.binding, key: r.key)
             vaultPassword = ""
