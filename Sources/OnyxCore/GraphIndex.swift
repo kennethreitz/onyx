@@ -187,6 +187,8 @@ public struct Atlas: Sendable {
     public var noteCluster: [Int: Int] = [:]
     public var topEdges: [(Int, Int, Int)] = []     // (cluster, cluster, weight)
     public var subEdges: [(Int, Int, Int)] = []
+    public private(set) var topOverviewEdges: [(Int, Int, Int)] = []
+    public private(set) var subOverviewEdges: [(Int, Int, Int)] = []
     public var orphans: [Int] = []
     public static let spacing = 13.0
     /// Minimum edge-to-edge gap between top-level cluster circles, in layout units.
@@ -205,6 +207,50 @@ public struct Atlas: Sendable {
         let n = Double(max(count, 1))
         let curved = 40 + 20 * pow(n, 0.36)
         return min(maxClusterRadius, max(minClusterRadius, curved))
+    }
+
+    /// Join each connected group with its strongest connections, then add a few
+    /// strong links for context. All links remain available for tracing on hover.
+    static func overviewEdges(_ edges: [(Int, Int, Int)], clusters: [AtlasCluster]) -> [(Int, Int, Int)] {
+        func distance(_ e: (Int, Int, Int)) -> Double {
+            simd_length_squared(clusters[e.0].center - clusters[e.1].center)
+        }
+        let ordered = edges.sorted { a, b in
+            if a.2 != b.2 { return a.2 > b.2 }
+            let da = distance(a), db = distance(b)
+            if da != db { return da < db }
+            if a.0 != b.0 { return a.0 < b.0 }
+            return a.1 < b.1
+        }
+        var roots = Array(clusters.indices)
+        func root(_ i: Int) -> Int {
+            var r = i
+            while roots[r] != r { r = roots[r] }
+            var p = i
+            while roots[p] != p {
+                let next = roots[p]; roots[p] = r; p = next
+            }
+            return r
+        }
+        var keep = [Bool](repeating: false, count: ordered.count)
+        for (i, e) in ordered.enumerated() {
+            let x = root(e.0), y = root(e.1)
+            if x != y { roots[x] = y; keep[i] = true }
+        }
+        var regions = Set<Int>()
+        for e in ordered { regions.insert(e.0); regions.insert(e.1) }
+        let extraLimit = max(1, regions.count / 4)
+        var added = Set<Int>()
+        var extras = 0
+        for (i, e) in ordered.enumerated() where !keep[i] {
+            if extras == extraLimit { break }
+            if !added.contains(e.0) || !added.contains(e.1) {
+                keep[i] = true
+                added.insert(e.0); added.insert(e.1)
+                extras += 1
+            }
+        }
+        return ordered.enumerated().compactMap { keep[$0.offset] ? $0.element : nil }
     }
 
     public static func build(_ g: GraphIndex, grouping: Grouping, include: (Int) -> Bool, includeOrphans: Bool) -> Atlas {
@@ -347,6 +393,8 @@ public struct Atlas: Sendable {
         } }
         atlas.topEdges = topW.map { ($0.key / n, $0.key % n, $0.value) }.sorted { $0.2 > $1.2 }
         atlas.subEdges = subW.map { ($0.key / n, $0.key % n, $0.value) }.sorted { $0.2 > $1.2 }
+        atlas.topOverviewEdges = overviewEdges(atlas.topEdges, clusters: atlas.clusters)
+        atlas.subOverviewEdges = overviewEdges(atlas.subEdges, clusters: atlas.clusters)
         return atlas
     }
 

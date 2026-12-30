@@ -4,6 +4,34 @@ import simd
 
 final class AtlasLayoutTests: XCTestCase {
 
+    func testOverviewKeepsStrongConnectionsAndJoinsEachGroup() {
+        let clusters = (0..<8).map { i in
+            AtlasCluster(key: "\(i)", label: "\(i)", level: 0, parent: nil,
+                         center: SIMD2(Double(i) * 10, 0), radius: 1, members: [])
+        }
+        var edges: [(Int, Int, Int)] = []
+        for group in [0..<5, 5..<8] {
+            for i in group { for j in group where i < j { edges.append((i, j, 20 - (j - i))) } }
+        }
+        let overview = Atlas.overviewEdges(edges, clusters: clusters)
+        XCTAssertLessThan(overview.count, edges.count)
+        XCTAssertLessThanOrEqual(overview.count, 8)
+        XCTAssertTrue(overview.contains { $0 == (0, 1, 19) })
+        for group in [0..<5, 5..<8] {
+            var reached: Set<Int> = [group.lowerBound]
+            for _ in group {
+                for (a, b, _) in overview {
+                    if reached.contains(a) { reached.insert(b) }
+                    if reached.contains(b) { reached.insert(a) }
+                }
+            }
+            XCTAssertTrue(Set(group).isSubset(of: reached))
+        }
+        func labels(_ es: [(Int, Int, Int)]) -> [String] { es.map { "\($0.0)-\($0.1):\($0.2)" } }
+        XCTAssertEqual(labels(overview), labels(Atlas.overviewEdges(Array(edges.reversed()), clusters: clusters)))
+        XCTAssertTrue(Atlas.overviewEdges([], clusters: []).isEmpty)
+    }
+
     /// Linked notes in uneven top-level folders, plus a couple of nested ones,
     /// roughly like a real vault where a few giants sit next to small neighbors.
     func unevenVault() -> VaultSnapshot {

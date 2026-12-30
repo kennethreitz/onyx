@@ -628,6 +628,38 @@ struct GraphView: View {
         return ClusterPalette.color(a.clusters[top].key.isEmpty ? "vault" : a.clusters[top].key)
     }
 
+    /// Draw links in the space between regions.
+    func atlasConnections(_ ctx: inout GraphicsContext, _ a: Atlas, edges: [(Int, Int, Int)],
+                          level: Int, hovered: Int?, fade: Double, camera c: Camera, view: CGRect) {
+        guard fade > 0.01, let maxWeight = edges.first?.2, maxWeight > 0 else { return }
+
+        // The even-odd clip keeps links out of every disc, including regions between the endpoints.
+        var mask = Path()
+        mask.addRect(view)
+        for cl in a.clusters where cl.level == level {
+            let p = screen(cl.center, c), r = cl.radius * c.zoom
+            let rect = CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)
+            if rect.intersects(view) { mask.addEllipse(in: rect) }
+        }
+        var links = ctx
+        links.clip(to: mask, style: FillStyle(eoFill: true))
+
+        for (x, y, weight) in edges {
+            let p = screen(a.clusters[x].center, c), q = screen(a.clusters[y].center, c)
+            let bounds = CGRect(x: min(p.x, q.x), y: min(p.y, q.y),
+                                width: abs(p.x - q.x), height: abs(p.y - q.y)).insetBy(dx: -2, dy: -2)
+            guard bounds.intersects(view) else { continue }
+            var path = Path()
+            path.move(to: p); path.addLine(to: q)
+            let strength = sqrt(Double(weight) / Double(maxWeight))
+            let hot = hovered != nil
+            let opacity = hot ? 0.72 : 0.11 + 0.19 * strength
+            let width = hot ? 1.4 : 0.5 + 0.7 * strength
+            links.stroke(path, with: .color((hot ? Color.cursorBlue : Color.ink).opacity(opacity * fade)),
+                         style: StrokeStyle(lineWidth: width, lineCap: .round))
+        }
+    }
+
     func drawAtlas(_ ctx: inout GraphicsContext, _ g: GraphIndex, _ c: Camera, _ m: Set<Int>) {
         guard let a = store.atlas else { return }
         let ink = Color.ink, accent = Color.cursorBlue, paper = Color.paper
@@ -638,23 +670,19 @@ struct GraphView: View {
         let view = CGRect(origin: .zero, size: size).insetBy(dx: -60, dy: -60)
         let currentIdx = ws.currentPath.flatMap { g.index[$0] }
         var placer = LabelPlacer()
-        let maxTop = Double(a.topEdges.first?.2 ?? 1), maxSub = Double(a.subEdges.first?.2 ?? 1)
         let colors = atlasColors(a)
 
-        // cluster-level edges, weight → width and ink
-        for (x, y, w) in a.topEdges {
-            let p = screen(a.clusters[x].center, c), q = screen(a.clusters[y].center, c)
-            var path = Path(); path.move(to: p); path.addLine(to: q)
-            let hot = hoverCluster == x || hoverCluster == y
-            ctx.stroke(path, with: .color(ink.opacity((0.06 + 0.4 * Double(w) / maxTop) * (1 - subA * 0.8) * (hot ? 1.8 : 1))), lineWidth: 0.6 + 3 * sqrt(Double(w) / maxTop))
-        }
-        if subA > 0.01 {
-            for (x, y, w) in a.subEdges.prefix(260) {
-                let p = screen(a.clusters[x].center, c), q = screen(a.clusters[y].center, c)
-                guard view.contains(p) || view.contains(q) else { continue }
-                var path = Path(); path.move(to: p); path.addLine(to: q)
-                ctx.stroke(path, with: .color(ink.opacity((0.03 + 0.3 * Double(w) / maxSub) * subA * (1 - noteA * 0.7))), lineWidth: 0.5 + 2 * sqrt(Double(w) / maxSub))
-            }
+        // At rest, show the strongest routes. Hover reveals every link for that region.
+        // Cross-fade levels so their links never stack up as the atlas zooms in.
+        let topHover = hoverCluster.map { a.clusters[$0].parent ?? $0 }
+        let subHover = hoverCluster.flatMap { a.clusters[$0].level == 1 ? $0 : nil }
+        let topEdges = topHover.map { h in a.topEdges.filter { $0.0 == h || $0.1 == h } } ?? a.topOverviewEdges
+        atlasConnections(&ctx, a, edges: topEdges, level: 0, hovered: topHover,
+                         fade: 1 - subA, camera: c, view: view)
+        if subA > 0.01 && noteA < 0.99 {
+            let subEdges = subHover.map { h in a.subEdges.filter { $0.0 == h || $0.1 == h } } ?? a.subOverviewEdges
+            atlasConnections(&ctx, a, edges: subEdges, level: 1, hovered: subHover,
+                             fade: subA * (1 - noteA), camera: c, view: view)
         }
         // cluster discs, tinted by their region's color
         for (ci, cl) in a.clusters.enumerated() {
@@ -666,8 +694,8 @@ struct GraphView: View {
             let hasCurrent = currentIdx.map { cl.members.contains($0) } ?? false
             if cl.level == 0 {
                 let fill = 0.055 + (isHover && subA < 0.5 ? 0.04 : 0) + (hasCurrent ? 0.025 : 0)
-                GraphPlate.region(&ctx, rect: rect, color: tint, fill: fill, rule: hasCurrent ? 0.45 : 0.28)
-                ctx.stroke(Path(ellipseIn: rect), with: .color(tint.opacity(hasCurrent ? 0.75 : 0.5)), lineWidth: hasCurrent ? 1.15 : 0.7)
+                GraphPlate.region(&ctx, rect: rect, color: tint, fill: fill, rule: hasCurrent || isHover ? 0.45 : 0.28)
+                ctx.stroke(Path(ellipseIn: rect), with: .color(tint.opacity(hasCurrent || isHover ? 0.75 : 0.5)), lineWidth: hasCurrent || isHover ? 1.15 : 0.7)
             } else if subA > 0.01 {
                 let fade = subA * (1 - noteA * 0.4)
                 GraphPlate.region(&ctx, rect: rect, color: tint, fill: (0.05 + (isHover ? 0.04 : 0)) * fade, rule: 0.3 * fade)
@@ -934,8 +962,8 @@ struct GraphView: View {
         HStack(spacing: 12) {
             if ws.graphAtlas {
                 ViewThatFits(in: .horizontal) {
-                    Text("Double-click a folder to fill the view · double-click empty or Esc to see all · click a note to focus it").foregroundStyle(Color.faint).lineLimit(1)
-                    Text("Double-click fills a folder · Esc fits all, again closes").foregroundStyle(Color.faint).lineLimit(1)
+                    Text("Hover a region to trace links · double-click to zoom · Esc fits all, again closes").foregroundStyle(Color.faint).lineLimit(1)
+                    Text("Hover to trace links · double-click to zoom · Esc fits all").foregroundStyle(Color.faint).lineLimit(1)
                 }
             } else {
                 ViewThatFits(in: .horizontal) {

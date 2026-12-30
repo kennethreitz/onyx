@@ -8,6 +8,8 @@ The *focus graph* (<kbd>⌘G</kbd>) opens as an overlay on the current pane, ove
 
 <kbd>⌥⌘G</kbd>, or the dock button on the graph overlay, keeps the graph open as a pane beside your notes. A docked focus graph follows the note you’re on, never steals the editor’s focus, and <kbd>⌘W</kbd> closes it first when it’s the extra pane. Settings has “Open the atlas on startup,” remembered per vault; it defaults to on when the vault’s Obsidian Homepage plugin opens Graph view at launch.
 
+Atlas links run between the rims of regions. The overview shows a selection of the strongest connections to keep the map readable. Hover a region to highlight all of its connections. As you zoom in, links between subregions replace the overview links. At note scale, hover a note to trace its links.
+
 <p align="center">
   <img src="focus-graph.png" alt="Focus graph centered on a note" width="85%">
 </p>
