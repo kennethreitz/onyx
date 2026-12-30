@@ -11,10 +11,23 @@ public enum SpeechText {
         }
         s = stripComments(s)
         s = stripFencedCode(s)
+        s = acceptCritic(s)
         s = replaceWikilinks(s)
         s = stripLines(s)
         s = rewriteInlines(s)
         return collapse(s)
+    }
+
+    /// Read the note as if every CriticMarkup suggestion were accepted: additions and
+    /// replacements are spoken, deletions and comments are silent.
+    static func acceptCritic(_ text: String) -> String {
+        let spans = CriticMarkup.find(text)
+        guard !spans.isEmpty else { return text }
+        var s = text
+        for span in spans.reversed() {
+            s = CriticMarkup.resolve(s, span: span, accept: true).applied(to: s)
+        }
+        return s
     }
 
     // MARK: Comments and fences

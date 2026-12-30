@@ -7,6 +7,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-29
+
+### Fixed
+- Connecting an end-to-end encrypted Obsidian Sync vault now shows the encryption password field when the vault list returns a missing, null, empty, or whitespace-only password, both in **Connect Obsidian Sync Vault…** and in Settings ▸ Sync. The connect and Preview buttons stay disabled until a password is typed ([#9](https://github.com/kennethreitz/onyx/issues/9)).
+
+## [0.2.1] - 2026-12-28
+
+### Changed
+- <kbd>⌘</kbd>-clicking or middle-clicking an internal link opens the target in a background tab right after the current tab, keeping the current note, scroll position, and focus. This works for wikilinks and internal Markdown links in the Reader and wikilinks in the Editor ([docs](docs/navigation.md)).
+
+### Fixed
+- <kbd>Esc</kbd> closes vault search (<kbd>⇧⌘F</kbd>), in both Text and Meaning modes, and returns focus to the note. This fixes a regression introduced when the left sidebar became always docked.
+
+## [0.2.0] - 2026-12-27
+
+### Added
+- Per-pane note tabs, auto-hidden when a pane has only one tab so single-tab panes stay chrome-free. Open a new tab with <kbd>⌘T</kbd> (or `+` on the tab strip), switch tabs with <kbd>⇧⌘[</kbd> / <kbd>⇧⌘]</kbd> or <kbd>⌘1</kbd>–<kbd>⌘9</kbd>, close the active tab with <kbd>⌘W</kbd> (falling back to closing the split pane, then the window), and reopen closed tabs with <kbd>⌥⇧⌘T</kbd>. Supports per-tab history and scroll position, middle-click close, drag-to-reorder, right-click tab actions, **Open in New Tab** across sidebar and outline menus, <kbd>⌘</kbd>-click / middle-click on reader wikilinks, and per-vault tab persistence ([docs](docs/navigation.md)).
+
+### Changed
+- <kbd>⌘T</kbd> opens a new tab (previously <kbd>⌥⌘T</kbd>). Today's daily note opens with <kbd>⌘\</kbd> ([docs](docs/shortcuts.md)).
+- <kbd>⌘W</kbd> closes the active tab, then the split pane, then the window, including from File ▸ Close. <kbd>⇧⌘W</kbd> closes the window.
+- <kbd>⌘[</kbd> and <kbd>⌘]</kbd> open the previous and next daily note (previously <kbd>⌥⌘[</kbd> and <kbd>⌥⌘]</kbd>). Back and Forward move to <kbd>⌥⌘[</kbd> and <kbd>⌥⌘]</kbd>; mouse buttons and trackpad swipe still go back and forward ([docs](docs/navigation.md)).
+
+### Fixed
+- Removed the dark band above the tab strip on macOS 26 and later, so the titlebar blends cleanly into the tab strip.
+- Scrolling in Settings no longer gets captured by a graph open in the vault window behind it.
+
+## [0.1.27] - 2026-12-27
+
+### Added
+- Search by meaning and Related Notes, computed entirely on your Mac from Apple's built-in word embeddings and a stemmed word index of the vault. Vault search (<kbd>⇧⌘F</kbd>) has a Text / Meaning switch, and Search by Meaning in the command palette and View menu opens it in Meaning mode. The Links sidebar gains a Related Notes section listing notes close in meaning to the open one that aren't already connected to it. The index builds in the background after a vault opens, is cached in `~/Library/Caches/Onyx/`, and updates only changed notes ([docs](docs/semantic-search.md)).
+
+### Changed
+- Sidebar note dragging works consistently across the file tree, Search, Recent, Links, Tags, Bookmarks, and Outline. Dragging always shows the drag preview, but moving, pinning, or reordering a note requires holding ⌘ when dropping. Without ⌘, valid drop targets show an × and “Hold ⌘”, and the indicator updates immediately when ⌘ is pressed or released. Holding a dragged note over the Files or Bookmarks tab opens that panel ([docs](docs/navigation.md)).
+- Removed hover preview tooltips from semantic search results and Related Notes, and hover graph preview popovers from relationship rows in the Links sidebar.
+- Rewrote the README as a shorter introduction comparing Onyx with Obsidian, and moved the Dataview reference to its own page ([docs](docs/dataview.md)).
+
+### Fixed
+- CriticMarkup containing inline code now appears in the editor and review list. The reader renders proposals across Markdown blocks and overlapping formatting, and keeps their original source for Accept and Reject. Mismatched delimiters remain literal without affecting the proposals that follow ([docs](docs/criticmarkup.md)).
+- Closing Review CriticMarkup no longer flashes the system focus ring.
+
+## [0.1.26] - 2026-12-18
+
+### Changed
+- Performance pass across indexing, search, inspector, graph, tags, Dataview, and editor highlighting: faster UTF-8 word counting and shared line/UTF-16 parsing in `NoteParser.summarize` (cold open ~23% faster, serial summarize ~2× faster); zero-copy `memmem` snippet extraction in vault search (6–9× faster); lazy skip-ranges and batched parallel scanning in unlinked mentions (~10× faster); concurrent batch file refresh on watcher churn (~6.5× faster); parallel link resolution in `GraphIndex.build` (~7.5× faster) and `GraphData.build` (~3.4× faster); Schwartzian-transform sorting and parallel task extraction in Dataview (~3–3.5× faster); parallel tag-rename planning (~6× faster); and a fast UTF-8 precheck plus reused parse state in `CriticMarkup.find` so notes without CriticMarkup skip full-document scans on every keystroke.
+- DataviewJS blocks and inline `$=` queries load note pages on demand instead of serializing and parsing the whole vault on the main thread for every block; queries fetch only the notes they touch, and one render shares that work across its blocks. Git history date parsing reuses its date formatters.
+
+## [0.1.25] - 2026-12-17
+
+### Added
+- CriticMarkup in the note: `{++add++}`, `{--delete--}`, `{~~old~>new~~}`, `{==mark==}`, and `{>>comment<<}`. The reader draws them; hover for Accept and Reject, which rewrite the source as one undoable edit. A comment may cling to a mark. Format ▸ Suggest Addition / Deletion / Substitution, Mark for Review, and Add Review Comment wrap the selection. Obsidian’s bare `==highlight==` is unchanged ([docs](docs/criticmarkup.md)).
+- Review CriticMarkup (<kbd>⇧⌘C</kbd>): a list of every proposal in the open note, with Accept and Reject on each row (↑↓, ↩ / A, R, Esc).
+
+### Changed
+- A Mermaid figure taller than the reading pane is scaled down so the whole of it fits on that pane (labels stay at least about 11px). Sequence diagrams also use a shorter gap between messages, so a handful of them fits on one screen ([docs](docs/reading.md)).
+- The focus graph, the atlas, and link hover cards are set like a plate. One pool of slate sits behind the note you’re on; links stay ink; ring guides are hairline circles. Atlas regions are a flat tint with an inner ruled circle, the name in letterspaced small caps (the same face as a PDF running head), a short rule in the region’s color, and an italic count. Focus · Atlas, Folders · Tags, Filter, and Find use that running head. The canvas still stays still unless a transition is already running ([docs](docs/graph.md)).
+
+### Fixed
+- CriticMarkup Accept / Reject no longer sits above a gap that drops the hover before you can click; the chip is flush to the span with a short hit-area bridge underneath.
+- Accept / Reject (and Link mention from the reader) are undoable with <kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd> while reading; before, the rewrite skipped the editor undo stack.
+- Obsidian’s colored highlights (`==🟡…==`, `==🔵…==`, and the other four) take that color in the reader and editor, and the emoji is no longer left visible in the typeset page.
+
 ## [0.1.24] - 2026-12-16
 
 ### Fixed

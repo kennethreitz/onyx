@@ -103,7 +103,7 @@ extension Workspace {
         let all = replaceContents()
         var paths = tree.notes(for: from)
         if let p = currentPath { paths.insert(p) }
-        for pane in panes { if let p = pane.path { paths.insert(p) } }
+        for pane in panes { for tab in pane.tabs { if let p = tab.path { paths.insert(p) } } }
         var texts: [String: String] = [:]
         for p in paths { if let t = all[p] { texts[p] = t } }
         return (texts, tree)
@@ -432,6 +432,8 @@ struct TagNotesSection: View {
                             .contentShape(Rectangle())
                             .onHover { hover = $0 ? n.path : (hover == n.path ? nil : hover) }
                             .onTapGesture { ws.openNote(n.path) }
+                            .vaultPathDraggable(ws: ws, path: n.path) { ws.openNote(n.path) }
+                            .contextMenu { FileMenu(ws: ws, path: n.path) }
                             .help(n.path)
                         }
                     }.padding(.bottom, 6).thinScrollers()

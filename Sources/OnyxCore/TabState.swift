@@ -1,0 +1,166 @@
+import Foundation
+
+/// Pure tab-strip operations shared between Workspace and unit tests.
+public enum TabStrip {
+    /// Auto-hide rule: a pane's tab bar is shown only when it holds 2 or more tabs.
+    public static func shouldShowTabBar(tabCount: Int) -> Bool {
+        tabCount >= 2
+    }
+
+    /// Insert a new tab immediately after the active tab and make it active.
+    public static func open<T>(_ item: T, in tabs: [T], activeIndex: Int) -> (tabs: [T], activeIndex: Int) {
+        var next = tabs
+        if next.isEmpty {
+            return ([item], 0)
+        }
+        let clamped = min(max(activeIndex, 0), next.count - 1)
+        let insertAt = clamped + 1
+        next.insert(item, at: insertAt)
+        return (next, insertAt)
+    }
+
+    /// Insert immediately after the active tab without selecting the new tab.
+    public static func openInBackground<T>(_ item: T, in tabs: [T], activeIndex: Int) -> (tabs: [T], activeIndex: Int) {
+        let opened = open(item, in: tabs, activeIndex: activeIndex)
+        if tabs.isEmpty { return opened }
+        return (opened.tabs, min(max(activeIndex, 0), tabs.count - 1))
+    }
+
+    /// Close the tab at `index`. Returns nil when the pane has 1 or fewer tabs (closing the
+    /// last tab is handled at the pane/window level).
+    public static func close<T>(in tabs: [T], activeIndex: Int, at index: Int) -> (tabs: [T], activeIndex: Int, closed: T)? {
+        guard tabs.count > 1, tabs.indices.contains(index) else { return nil }
+        var next = tabs
+        let closed = next.remove(at: index)
+        let newActive: Int
+        if index < activeIndex {
+            newActive = activeIndex - 1
+        } else if index == activeIndex {
+            newActive = min(index, next.count - 1)
+        } else {
+            newActive = activeIndex
+        }
+        return (next, min(max(newActive, 0), next.count - 1), closed)
+    }
+
+    /// Close every tab except `keepIndex`. Returns closed tabs in left-to-right order.
+    public static func closeOthers<T>(in tabs: [T], keeping keepIndex: Int) -> (tabs: [T], activeIndex: Int, closed: [T]) {
+        guard tabs.indices.contains(keepIndex) else { return (tabs, max(0, min(keepIndex, tabs.count - 1)), []) }
+        let kept = tabs[keepIndex]
+        let closed = tabs.enumerated().compactMap { $0.offset == keepIndex ? nil : $0.element }
+        return ([kept], 0, closed)
+    }
+
+    /// Close all tabs strictly to the right of `index`. Returns closed tabs in left-to-right order.
+    public static func closeToRight<T>(in tabs: [T], activeIndex: Int, of index: Int) -> (tabs: [T], activeIndex: Int, closed: [T]) {
+        guard tabs.indices.contains(index), index + 1 < tabs.count else {
+            return (tabs, tabs.isEmpty ? 0 : min(max(activeIndex, 0), tabs.count - 1), [])
+        }
+        let kept = Array(tabs[...index])
+        let closed = Array(tabs[(index + 1)...])
+        let newActive = min(max(activeIndex, 0), kept.count - 1)
+        return (kept, newActive, closed)
+    }
+
+    /// Duplicate the tab at `index` using `makeCopy`, inserting the copy right after `index`.
+    public static func duplicate<T>(in tabs: [T], at index: Int, makeCopy: (T) -> T) -> (tabs: [T], activeIndex: Int)? {
+        guard tabs.indices.contains(index) else { return nil }
+        var next = tabs
+        let copy = makeCopy(tabs[index])
+        let insertAt = index + 1
+        next.insert(copy, at: insertAt)
+        return (next, insertAt)
+    }
+
+    /// Reorder a tab from `source` to `destination` while keeping `activeIndex` on the same tab.
+    public static func reorder<T>(in tabs: [T], activeIndex: Int, from source: Int, to destination: Int) -> (tabs: [T], activeIndex: Int) {
+        guard tabs.indices.contains(source), tabs.indices.contains(destination), source != destination else {
+            return (tabs, tabs.isEmpty ? 0 : min(max(activeIndex, 0), tabs.count - 1))
+        }
+        var next = tabs
+        let moved = next.remove(at: source)
+        next.insert(moved, at: destination)
+        let newActive: Int
+        if activeIndex == source {
+            newActive = destination
+        } else if source < activeIndex && destination >= activeIndex {
+            newActive = activeIndex - 1
+        } else if source > activeIndex && destination <= activeIndex {
+            newActive = activeIndex + 1
+        } else {
+            newActive = activeIndex
+        }
+        return (next, newActive)
+    }
+
+    /// Cycle tab index by `step` (+1 next, -1 previous) with wrap-around.
+    public static func steppedIndex(current: Int, count: Int, step: Int) -> Int {
+        guard count > 0 else { return 0 }
+        return ((current + step) % count + count) % count
+    }
+
+    /// Browser/VS Code style ⌘1–⌘9 tab jump: 1..8 selects tab 0..7 if present; 9 selects the last tab.
+    public static func indexForNumberKey(_ digit: Int, count: Int) -> Int? {
+        guard count > 0, (1...9).contains(digit) else { return nil }
+        if digit == 9 { return count - 1 }
+        let idx = digit - 1
+        return idx < count ? idx : nil
+    }
+}
+
+/// A recently closed tab for Reopen Closed Tab.
+public struct ClosedTabRecord: Equatable, Sendable {
+    public var path: String
+    public var paneIndex: Int
+    public var tabIndex: Int
+
+    public init(path: String, paneIndex: Int = 0, tabIndex: Int = 0) {
+        self.path = path
+        self.paneIndex = paneIndex
+        self.tabIndex = tabIndex
+    }
+}
+
+/// Bounded LIFO stack of recently closed tabs.
+public struct ClosedTabStack: Equatable, Sendable {
+    public private(set) var items: [ClosedTabRecord] = []
+    public let limit: Int
+
+    public init(limit: Int = 50) {
+        self.limit = max(1, limit)
+    }
+
+    public var isEmpty: Bool { items.isEmpty }
+    public var count: Int { items.count }
+
+    public mutating func push(_ record: ClosedTabRecord) {
+        items.append(record)
+        if items.count > limit {
+            items.removeFirst(items.count - limit)
+        }
+    }
+
+    /// Pop the most recent record whose path satisfies `exists`, discarding stale entries.
+    public mutating func popValid(existing: (String) -> Bool) -> ClosedTabRecord? {
+        while let last = items.popLast() {
+            if existing(last.path) { return last }
+        }
+        return nil
+    }
+
+    /// Update stored paths after rename/move.
+    public mutating func remapPaths(_ map: (String) -> String) {
+        for i in items.indices {
+            items[i].path = map(items[i].path)
+        }
+    }
+
+    /// Remove records matching a predicate (e.g. deleted notes or folders).
+    public mutating func removeAll(where shouldRemove: (String) -> Bool) {
+        items.removeAll { shouldRemove($0.path) }
+    }
+
+    public mutating func clear() {
+        items.removeAll()
+    }
+}

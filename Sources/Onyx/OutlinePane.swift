@@ -210,6 +210,14 @@ private struct OutlineRowView: View {
         }
     }
 
+    private var title: some View {
+        Text(row.title)
+            .font(titleFont)
+            .foregroundStyle(titleColor)
+            .lineLimit(2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     var body: some View {
         HStack(spacing: 4) {
             if row.expandable {
@@ -225,11 +233,12 @@ private struct OutlineRowView: View {
             } else {
                 Spacer().frame(width: 12)
             }
-            Text(row.title)
-                .font(titleFont)
-                .foregroundStyle(titleColor)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if row.kind == .note, let path = row.path {
+                title
+                    .vaultPathDraggable(ws: ws, path: path, onCommandClick: onOpen)
+            } else {
+                title
+            }
         }
         .padding(.leading, 8 + CGFloat(row.depth) * 12)
         .padding(.trailing, 10)
@@ -244,10 +253,12 @@ private struct OutlineRowView: View {
 
     @ViewBuilder var bookmarkMenu: some View {
         if row.kind == .heading, let path = row.path {
+            Button("Open in New Tab") { ws.openNoteInNewTab(path, heading: row.title) }
             Button(ws.isBookmarked(path, subpath: row.title) ? "Remove Bookmark" : "Bookmark this heading") {
                 ws.toggleBookmark(path: path, isFolder: false, subpath: row.title)
             }
         } else if row.kind == .note, let path = row.path {
+            Button("Open in New Tab") { ws.openNoteInNewTab(path) }
             Button(ws.isBookmarked(path) ? "Remove Bookmark" : "Bookmark") {
                 ws.toggleBookmark(path: path, isFolder: false)
             }

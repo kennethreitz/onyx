@@ -42,6 +42,12 @@ The page is the interface; everything else is summoned, and Esc puts it away.
   left sidebar’s Links tab (⌥⌘2).
 - **Title fade**: a paper-colored gradient sits behind the title path, so body text scrolls
   up into a soft fade instead of colliding with the path.
+- **Per-pane tabs** (`TabStripView.swift`, `TabState.swift`): each split pane (and the solo
+  page) owns its own horizontal tab strip. The strip is completely hidden while a pane has
+  one tab so the calm single-note layout stays untouched; at two or more tabs it renders a
+  28pt bar with subtle ink-wash active pills, hover close buttons, middle-click close,
+  right-click tab actions, drag-to-reorder isolated from sidebar drags, and a trailing `+`
+  button. Each tab preserves its own path, mode, back/forward history, and scroll position.
 - **Split panes**: a flat row (⌘D) or column (⇧⌘D) of up to four panes; a new split sets
   the axis for the whole group. The hairline between panes is draggable (resize cursor on
   hover, a small grip while dragging, 240pt minimum; when the window is tighter, panes
@@ -94,12 +100,12 @@ rather than invent numbers; the page itself is typeset by the reader and editor 
 | ⌘B / ⌘I | Toggle bold / italic |
 | ⌘G / ⇧⌘G | Focus graph / Atlas |
 | ⌘E, ⌘↩ | Read ⇄ edit; ⌘↩ also saves immediately |
-| ⌘T, ⌘\\ | Today's daily note (⌘D is no longer bound to it) |
+| ⌘\\ | Today's daily note (⌘T is New Tab) |
 | ⌘D / ⇧⌘D | Split side by side / stacked |
 | ⌘W | Close the focused pane; with one pane, close the window (the app stays running; Dock or File ▸ New Window restores it; ⌘Q quits) |
 | ⌃⇥ / ⌃⇧⇥ | Next / previous pane (click also focuses) |
-| ⌘[ ⌘] | Back / forward through this pane's history (also mouse buttons 4/5, swipe) |
-| ⌥⌘[ ⌥⌘] | Previous / next daily note |
+| ⌥⌘[ ⌥⌘] | Back / forward through this pane's history (also mouse buttons 4/5, swipe) |
+| ⌘[ ⌘] | Previous / next daily note |
 | ⌘⌫ | In the editor or a text field, delete to the start of the line (or the selection). In the file tree, delete the selection to the Trash, after a confirm |
 | ⌘N | New note (in the selected folder, or next to the open note). ⌘S names a still-Untitled file from its first heading |
 | ⇧⌘N | New folder |
@@ -151,9 +157,16 @@ rather than invent numbers; the page itself is typeset by the reader and editor 
   (terracotta, ochre, olive, sage, teal, violet, plum, rose) with light and dark variants.
   Regions on the map get collision-free hues (largest first, ≥2 hue steps apart when it can).
   Slate blue is reserved for the current note. Focus-graph dots borrow their region's hue.
-- **Labels**: region titles are large bold serif at the centroid, with a paper halo and a
-  faint tinted outline, fading and shrinking as sub-regions take over. Every label is
-  collision-checked and haloed.
+- **Plate**: the current note is the only light on the page, a quiet pool of slate that dies
+  into the paper. Links stay ink. Ring guides are hairline circles. Atlas regions are a flat
+  tint with an inner ruled circle; color stays in the circle. Hover cards use the same pool.
+  Nothing animates on its own; the canvas stays static unless a transition is already running.
+- **Labels**: the focus note’s folder sits above it in letterspaced small caps (LM Roman Caps,
+  the PDF running head). Its name is the display serif below the dot. Atlas region titles are
+  the same small caps, in ink, with a short rule in the region’s color and an italic count.
+  They fade and shrink as sub-regions take over. Every label is collision-checked and haloed
+  in paper. The graph’s own chrome — Focus · Atlas, Folders · Tags, Filter, Find — is that
+  same running head.
 - **Orphans** are hidden by default. Filter → Show orphans draws them as faint satellites
   just outside their region's rim (no list).
 - The canvas is static unless a transition is running; the TimelineView only exists while
@@ -217,10 +230,10 @@ its normal meaning there; Esc dismisses for that line.
 Each pane keeps its own history (cap 200) of places: notes and the graph view (focus or atlas).
 Opening a note pushes an entry; going somewhere new from the middle of the history drops the
 forward entries, as in a browser. Each note entry remembers its source line at the top of the view and its mode, so going back
-lands where you were reading or writing, in read or edit mode. Closing the graph (Esc, ⌘G) counts as a step back, so ⌘] reopens it.
+lands where you were reading or writing, in read or edit mode. Closing the graph (Esc, ⌘G) counts as a step back, so ⌥⌘] reopens it.
 Notes deleted since are skipped. Splitting copies the history into both panes.
 
-Triggers: ⌘[ / ⌘] (Go menu, also caught by the window's key monitor so the editor and web
+Triggers: ⌥⌘[ / ⌥⌘] (Go menu, also caught by the window's key monitor so the editor and web
 view can't claim them), mouse buttons 4/5, three-finger "swipe between pages", and a two-finger
 horizontal swipe when the system setting allows it (outside overlays). The title bar shows
 ‹ before the path and › after the title, dimmed when there's nowhere to go. The graph header has both chevrons side by side.
@@ -229,7 +242,7 @@ horizontal swipe when the system setting allows it (outside overlays). The title
 
 Right-click any note, file or folder (tree, recent, bookmarks, search): Open, Open in Split,
 Bookmark / Remove Bookmark, New Note Here (folders), Rename…, Move to…, Reveal in Finder (hold Option to swap in Open in Obsidian, `obsidian://open?vault=…&file=…`),
-Delete…. Bookmarks are also a section at the top of the file sidebar, stored in `.obsidian/bookmarks.json` and shared with Obsidian; drag a note onto it to pin, or drag a row to reorder. Delete Note… is also in the File menu and the palette (no default shortcut). Delete always confirms and
+Delete…. Bookmarks are also a section at the top of the file sidebar, stored in `.obsidian/bookmarks.json` and shared with Obsidian; drag a note onto it to pin, or drag a row to reorder, holding ⌘ when dropping. Delete Note… is also in the File menu and the palette (no default shortcut). Delete always confirms and
 always goes to the Trash (`NSWorkspace.recycle`), so it can be undone from Finder. A new Untitled
 note is named from its first heading (or first line) when you save or leave it. Afterwards the
 note leaves every pane's history (with collapsed neighbours, so A ✕ A doesn't leave a double step),
@@ -281,7 +294,7 @@ Rename… (File menu, palette, right-click, or Return on a focused file-tree row
 row name in place, Finder-style: the stem is selected (without `.md`), ↩ commits, Esc or an
 empty or unchanged name cancels, clicking away commits, and a collision or illegal character
 keeps the edit and shows an error. If the sidebar is hidden, the old name prompt is used.
-⌘-drag a row (or a multi-selection) onto a folder, a file in that folder, or the empty area at the bottom of the tree (the vault root) to move it; the drop target highlights and a collapsed folder expands after a short hover. A folder cannot land inside itself or a descendant, and a name collision is refused with an error. A click-drag without ⌘ does not start a drag and does not move files. Move to… (⇧⌘M, palette, right-click) opens a folder picker on the ⌘O matcher: type to filter,
+⌘-drag a row (or a multi-selection) onto a folder, a file in that folder, or the empty area at the bottom of the tree (the vault root) to move it; the drop target highlights and a collapsed folder expands after a short hover. A folder cannot land inside itself or a descendant, and a name collision is refused with an error. Dragging without ⌘ shows the drag preview, but the target shows an × and “Hold ⌘” and rejects the drop; hold ⌘ to complete it. Move to… (⇧⌘M, palette, right-click) opens a folder picker on the ⌘O matcher: type to filter,
 ↩ moves, ⇧↩ or the Create row makes the typed folder (nested paths fine) and moves there.
 Folders get both. Links across the vault follow: path links (`[[Folder/Note]]`, with or without
 `.md`) are rewritten to the new path, name links (`[[Note]]`) only when the name changed (or

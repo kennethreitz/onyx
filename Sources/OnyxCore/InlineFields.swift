@@ -30,12 +30,20 @@ public enum InlineFields {
     /// `lines` limits which lines are read (the editor restyling one paragraph); fences,
     /// comments and frontmatter are still found in the whole text.
     public static func parse(_ text: String, lines: NSRange? = nil) -> [InlineField] {
-        let ns = text as NSString, fm = Frontmatter.parse(text)
+        parse(text, lines: lines, frontmatter: nil, utf16: nil, lineRanges: nil, codeRanges: nil)
+    }
+
+    static func parse(_ text: String, lines: NSRange? = nil, frontmatter preFM: Frontmatter?, utf16 preU: [UInt16]?, lineRanges preLines: [NSRange]?, codeRanges preCode: [NSRange]?) -> [InlineField] {
+        let fm = preFM ?? Frontmatter.parse(text)
+        let hasDoubleColon = NoteParser.containsASCIIPair(text, 58, 58)
+        if fm.bodyOffset == 0 && !hasDoubleColon { return [] }
+        if let lines, lines.location >= fm.bodyOffset && !hasDoubleColon { return [] }
+        let ns = text as NSString
         let stop = lines.map(NSMaxRange) ?? ns.length
-        let u = Array(text.utf16)
-        let all = NoteParser.lineRanges(u)
+        let u = preU ?? Array(text.utf16)
+        let all = preLines ?? NoteParser.lineRanges(u)
         // Found only once a body line could hold a field.
-        lazy var excluded = NoteParser.codeRanges(text, utf16: u, lines: all) + code.matches(in: text, range: NSRange(location: 0, length: ns.length)).map(\.range)
+        lazy var excluded = (preCode ?? NoteParser.codeRanges(text, utf16: u, lines: all)) + code.matches(in: text, range: NSRange(location: 0, length: ns.length)).map(\.range)
         /// Body fields always contain "::"; lines without it are skipped uncopied.
         func hasFieldMarker(_ lr: NSRange) -> Bool {
             var i = lr.location
@@ -55,7 +63,10 @@ public enum InlineFields {
         }
         for lr in all where NSMaxRange(lr) > offset {
             if lr.location >= stop { break }
-            if lr.location >= fm.bodyOffset && !hasFieldMarker(lr) { continue }
+            if lr.location >= fm.bodyOffset {
+                if !hasDoubleColon { break }
+                if !hasFieldMarker(lr) { continue }
+            }
             let s = ns.substring(with: lr).trimmingCharacters(in: .newlines), len = (s as NSString).length
             let local = s as NSString
             func global(_ r: NSRange) -> NSRange { NSRange(location: lr.location + r.location, length: r.length) }

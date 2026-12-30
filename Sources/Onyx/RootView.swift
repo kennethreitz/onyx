@@ -115,10 +115,16 @@ struct RootView: View {
             .frame(maxWidth: .infinity)
             .frame(height: 28)
             .background(alignment: .top) {
-                // body text scrolls up under a soft paper fade instead of colliding with the path
-                LinearGradient(stops: [.init(color: Color.paper, location: 0), .init(color: Color.paper, location: 0.55), .init(color: Color.paper.opacity(0), location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: ReadingChrome.titleFade).allowsHitTesting(false)
+                if ws.hasTopTabStrip {
+                    // Tab strip sits directly below the 28pt titlebar with its own hairline;
+                    // avoid overhanging the 46pt fade gradient over the tabs.
+                    Color.paper.frame(height: 28).allowsHitTesting(false)
+                } else {
+                    // body text scrolls up under a soft paper fade instead of colliding with the path
+                    LinearGradient(stops: [.init(color: Color.paper, location: 0), .init(color: Color.paper, location: 0.55), .init(color: Color.paper.opacity(0), location: 1)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: ReadingChrome.titleFade).allowsHitTesting(false)
+                }
             }
             Spacer().allowsHitTesting(false)
         }
@@ -265,9 +271,14 @@ struct RootView: View {
             } else if ws.isSplit {
                 splitPanes
             } else {
-                soloNote
-                    .overlay { graphOverlay(paneID: nil, clearTitle: true, clearFooter: true) }
-                    .clipped()
+                VStack(spacing: 0) {
+                    if !ws.focusMode, ws.panes.indices.contains(0), TabStrip.shouldShowTabBar(tabCount: ws.panes[0].tabs.count) {
+                        TabStripView(ws: ws, paneIndex: 0, pane: ws.panes[0], isFocusedPane: true, topInset: 28)
+                    }
+                    soloNote
+                }
+                .overlay { graphOverlay(paneID: nil, clearTitle: true, clearFooter: true) }
+                .clipped()
             }
             if let disk = ws.conflict { conflictBanner(disk) }
         }
@@ -348,16 +359,22 @@ struct RootView: View {
         let focused = i == ws.focusedPane
         let mode = focused ? ws.mode : pane.mode
         let src: (path: String?, text: String)? = focused ? nil : (pane.path, ws.displayText(pane))
-        if let p = focused ? ws.currentPath : pane.path, p.opensInFileView {
-            FileView(ws: ws, path: p, focused: focused).id("\(pane.id)-f-\(p)")
-        } else if (focused ? ws.currentPath : pane.path)?.isCanvasPath == true {
-            CanvasView(ws: ws, source: src).id("\(pane.id)-c")
-        } else if (focused ? ws.currentPath : pane.path)?.isBasePath == true {
-            BasesView(ws: ws, source: src).id("\(pane.id)-b")
-        } else if mode == .edit {
-            EditorView(ws: ws, fontSize: editorSize, measure: measure, source: src, paneID: focused ? nil : pane.id).id("\(pane.id)-e")
-        } else {
-            ReaderView(ws: ws, fontSize: readerSize, measure: measure, source: src, paneID: focused ? nil : pane.id).id("\(pane.id)-r")
+        let topInset: CGFloat = (ws.splitAxis == .vertical || i == 0) ? 28 : 0
+        VStack(spacing: 0) {
+            if !ws.focusMode, TabStrip.shouldShowTabBar(tabCount: pane.tabs.count) {
+                TabStripView(ws: ws, paneIndex: i, pane: pane, isFocusedPane: focused, topInset: topInset)
+            }
+            if let p = focused ? ws.currentPath : pane.path, p.opensInFileView {
+                FileView(ws: ws, path: p, focused: focused).id("\(pane.id)-f-\(p)")
+            } else if (focused ? ws.currentPath : pane.path)?.isCanvasPath == true {
+                CanvasView(ws: ws, source: src).id("\(pane.id)-c")
+            } else if (focused ? ws.currentPath : pane.path)?.isBasePath == true {
+                BasesView(ws: ws, source: src).id("\(pane.id)-b")
+            } else if mode == .edit {
+                EditorView(ws: ws, fontSize: editorSize, measure: measure, source: src, paneID: focused ? nil : pane.id).id("\(pane.id)-e")
+            } else {
+                ReaderView(ws: ws, fontSize: readerSize, measure: measure, source: src, paneID: focused ? nil : pane.id).id("\(pane.id)-r")
+            }
         }
     }
 
@@ -429,6 +446,15 @@ struct RootView: View {
             VStack {
                 PaletteView(placeholder: "Find or create a note…", items: { PaletteCommands.notes(ws, $0) },
                             onCreate: { _ = ws.createNote(named: $0, folder: ws.newNoteFolder(contextual: "")) }, exists: { ws.quickIndex.hasExact($0) },
+                            dismiss: { ws.show(.none) })
+                    .padding(.top, 88)
+                Spacer()
+            }.frame(maxWidth: .infinity).transition(Motion.pop(0.98, anchor: .top))
+        case .newTab:
+            dimmer
+            VStack {
+                PaletteView(placeholder: "Open or create a note in new tab…", items: { PaletteCommands.notes(ws, $0, openInNewTab: true) },
+                            onCreate: { ws.createNoteInNewTab(named: $0) }, exists: { ws.quickIndex.hasExact($0) },
                             dismiss: { ws.show(.none) })
                     .padding(.top, 88)
                 Spacer()
@@ -518,6 +544,13 @@ struct RootView: View {
                     .padding(.top, 56)
                 Spacer()
             }.frame(maxWidth: .infinity).transition(Motion.pop(0.98, anchor: .top))
+        case .criticReview:
+            dimmer
+            VStack {
+                CriticReviewView(ws: ws)
+                    .padding(.top, 56)
+                Spacer()
+            }.frame(maxWidth: .infinity).transition(Motion.pop(0.98, anchor: .top))
         case .graph:
             // Drawn on the focused pane (or the solo page), not over the window.
             EmptyView()
@@ -576,14 +609,39 @@ struct RootView: View {
             if KeyChord.matches(e, command: "replacevault") {
                 ws.overlay == .findReplace ? ws.show(.none) : ws.openVaultReplace(); return nil
             }
+            if KeyChord.matches(e, command: "critic-review") {
+                ws.toggleCriticReview(); return nil
+            }
+            // Accept/Reject (and Link mention) register on noteEditUndo while the editor is not live.
+            // ⌘Z would otherwise hit an empty WKWebView stack in reading view; after ⌘↩ into the
+            // editor, the text view’s stack is also empty, so fall through to noteEditUndo.
+            if e.window != nil, e.window === MainWindow.current,
+               let key = e.charactersIgnoringModifiers?.lowercased(), key == "z",
+               mods == [.command] || mods == [.command, .shift] {
+                let redo = mods.contains(.shift)
+                if let tv = e.window?.firstResponder as? OnyxTextView {
+                    let um = tv.undoManager
+                    let tvHandles = redo ? (um?.canRedo == true) : (um?.canUndo == true)
+                    if tvHandles { return e }
+                }
+                if ws.undoNoteEdit(redo: redo) { return nil }
+            }
             // Close pane when split; otherwise let the event through so ⌘W (the default) can close the window.
             // Keyed to the main Onyx window, so the same chord in Settings still closes Settings.
             // Overlays (command palette, quick switcher, the graph shown inside a pane) don't change this:
             // while split, ⌘W still closes the focused pane rather than the whole window.
-            if KeyChord.matches(e, command: "closepane"),
-               CloseShortcut.action(isVaultWindow: e.window != nil && e.window === MainWindow.current, isSplit: ws.isSplit) == .closePane {
-                if ws.overlay != .none, ws.overlay != .graph { ws.show(.none) }
-                ws.closePane(); return nil
+            if KeyChord.matches(e, command: "closepane") {
+                let isVault = e.window.map { $0 === MainWindow.current || MainWindow.isVaultWindow($0) } ?? false
+                switch CloseShortcut.action(isVaultWindow: isVault, isSplit: ws.isSplit, hasMultipleTabs: ws.focusedHasMultipleTabs) {
+                case .closeTab:
+                    if ws.overlay != .none, ws.overlay != .graph { ws.show(.none) }
+                    ws.closeTab(); return nil
+                case .closePane:
+                    if ws.overlay != .none, ws.overlay != .graph { ws.show(.none) }
+                    ws.closePane(); return nil
+                case .fallThrough:
+                    break
+                }
             }
             // Inspector, even while the editor has focus (NSTextView would otherwise
             // swallow keys like ⌘I before the menu sees them).
@@ -603,6 +661,15 @@ struct RootView: View {
             if e.window != nil, e.window === MainWindow.current, ws.overlay == .none || ws.overlay == .graph {
                 if KeyChord.matches(e, command: "back") { ws.goBack(); return nil }
                 if KeyChord.matches(e, command: "forward") { ws.goForward(); return nil }
+                if KeyChord.matches(e, command: "daily-prev") { ws.openDaily(offset: -1); return nil }
+                if KeyChord.matches(e, command: "daily-next") { ws.openDaily(offset: 1); return nil }
+                if KeyChord.matches(e, command: "nexttab"), ws.focusedHasMultipleTabs { ws.selectNextTab(1); return nil }
+                if KeyChord.matches(e, command: "prevtab"), ws.focusedHasMultipleTabs { ws.selectNextTab(-1); return nil }
+                if mods == [.command], ws.focusedHasMultipleTabs,
+                   let ch = e.charactersIgnoringModifiers, ch.count == 1,
+                   let digit = Int(ch), (1...9).contains(digit) {
+                    ws.selectTabByNumber(digit); return nil
+                }
             }
             // ⌘⌫ in the file tree deletes the selection (one confirm), like Finder.
             // If a text view or field is first responder — the editor, a palette,
@@ -809,6 +876,7 @@ struct WindowConfigurator: NSViewRepresentable {
         w.identifier = MainWindow.identifier
         MainWindow.current = w
         w.titlebarAppearsTransparent = true
+        w.titlebarSeparatorStyle = .none
         w.titleVisibility = .hidden
         w.styleMask.insert(.fullSizeContentView)
         w.isMovableByWindowBackground = false
@@ -941,8 +1009,8 @@ struct NavChevrons: View {
     var only: Which = .both
     var body: some View {
         HStack(spacing: 1) {
-            if only != .forward { chevron("chevron.left", enabled: ws.canGoBack, help: "Back (⌘[)") { ws.goBack() } }
-            if only != .back { chevron("chevron.right", enabled: ws.canGoForward, help: "Forward (⌘])") { ws.goForward() } }
+            if only != .forward { chevron("chevron.left", enabled: ws.canGoBack, help: "Back (⌥⌘[)") { ws.goBack() } }
+            if only != .back { chevron("chevron.right", enabled: ws.canGoForward, help: "Forward (⌥⌘])") { ws.goForward() } }
         }
     }
     func chevron(_ symbol: String, enabled: Bool, help: String, action: @escaping () -> Void) -> some View {

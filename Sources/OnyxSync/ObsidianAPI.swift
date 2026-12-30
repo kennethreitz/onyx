@@ -74,6 +74,21 @@ public struct ObsidianAPI: Sendable {
         public let encryption_version: Int?
         public let share_uid: String?
         public var isShared: Bool { share_uid?.isEmpty == false }
+
+        /// The password the server holds for a vault with standard (managed) encryption, or nil when the
+        /// user has to type the vault's end-to-end password. End-to-end vaults usually omit `password`, but a
+        /// missing field, JSON null, `""` and a whitespace-only string all mean the same thing: nothing usable
+        /// came back, so ask for it. (`encryption_version` is the cipher version, 0/2/3, not an end-to-end flag.)
+        public var managedPassword: String? {
+            guard let password, !password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return password
+        }
+        /// True when the connect UI should show the "Encryption password" field.
+        public var needsEncryptionPassword: Bool { managedPassword == nil }
+
+        /// The password to derive the vault key from: the server-held one when there is one, otherwise what
+        /// the user typed.
+        public func encryptionPassword(typed: String) -> String { managedPassword ?? typed }
     }
 
     public struct VaultList: Decodable, Sendable { public let vaults: [RemoteVault]; public let shared: [RemoteVault]?; public let limit: Int? }

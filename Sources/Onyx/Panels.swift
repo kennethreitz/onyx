@@ -48,6 +48,7 @@ struct PanelHeader<Tab: Identifiable & Hashable>: View {
     var onPin: ((Bool) -> Void)? = nil
     var showsPin: Bool = true
     var accessory: AnyView? = nil
+    var dragWorkspace: Workspace? = nil
     var body: some View {
         // tabs compress (28pt → 17pt each) so the header still fits a 140pt sidebar
         HStack(spacing: 1) {
@@ -61,6 +62,11 @@ struct PanelHeader<Tab: Identifiable & Hashable>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .overlay {
+                    if let ws = dragWorkspace, let tab = t as? SidebarTab, tab == .files || tab == .bookmarks {
+                        SidebarTabDropCatcher(ws: ws, tab: tab)
+                    }
+                }
                 .help(label(t))
             }
             Spacer(minLength: 0)
@@ -82,7 +88,7 @@ struct SidebarView: View {
     var body: some View {
         VStack(spacing: 0) {
             PanelHeader(tabs: SidebarTab.allCases, selection: $ws.sidebarTab, symbol: \.symbol, label: \.title, pinned: $ws.sidebarPinned,
-                        showsPin: false, accessory: ws.sidebarTab == .files ? AnyView(SortMenu(ws: ws)) : nil)
+                        showsPin: false, accessory: ws.sidebarTab == .files ? AnyView(SortMenu(ws: ws)) : nil, dragWorkspace: ws)
 
             Divider().overlay(Color.hairline)
             Group {
@@ -111,8 +117,8 @@ struct SidebarView: View {
 }
 
 /// A transparent AppKit view that receives left clicks and reports the event's own
-/// modifier flags. SwiftUI's `onTapGesture` often doesn't fire for ⌘-click on macOS,
-/// and reading `NSEvent.modifierFlags` in the gesture callback can miss the key
+/// modifier flags. SwiftUI's onTapGesture often doesn't fire for ⌘-click on macOS,
+/// and reading NSEvent.modifierFlags in the gesture callback can miss the key
 /// because the callback runs after the event has ended.
 struct TreeClickCatcher: NSViewRepresentable {
     var path: String
@@ -120,6 +126,11 @@ struct TreeClickCatcher: NSViewRepresentable {
     /// When true, the view only participates in an in-flight ⌘-drag (the empty area at the
     /// bottom of the tree, used as a vault-root drop zone). Clicks pass through.
     var dropOnly: Bool = false
+    /// Other sidebar lists: capture presses for dragging, and deliver a click on release.
+    var commandOnly: Bool = false
+    /// An embedded control that keeps its own clicks (the Link button in Links).
+    var excludedRect: CGRect = .zero
+    var ws: Workspace? = nil
     /// Leading strip reserved for the disclosure chevron (0 for files). Clicks here
     /// toggle expansion and are not treated as a row activation, so a folder with
     /// an index note can still be collapsed.
@@ -136,7 +147,7 @@ struct TreeClickCatcher: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Catcher {
         let v = Catcher()
-        v.registerForDraggedTypes([.onyxTreePaths])
+        if !commandOnly { v.registerForDraggedTypes([.onyxTreePaths]) }
         v.apply(self)
         return v
     }
@@ -149,6 +160,9 @@ struct TreeClickCatcher: NSViewRepresentable {
         var path = ""
         var isFolder = false
         var dropOnly = false
+        var commandOnly = false
+        var excludedRect: CGRect = .zero
+        weak var ws: Workspace?
         var onClick: ((NSEvent.ModifierFlags) -> Void)?
         var onChevron: (() -> Void)?
         var chevronWidth: CGFloat = 0
@@ -160,14 +174,21 @@ struct TreeClickCatcher: NSViewRepresentable {
         var onDrop: ((String, Bool) -> Void)?
         var onDragEnded: (() -> Void)?
         private var pendingClick: NSEvent?
-        private var pendingPoint: NSPoint = .zero
+        private var pendingPath = ""
+        private var pendingRoot: URL?
         private var pointer = TreePointerSession()
-        private var dragIsMove = false
 
         func apply(_ s: TreeClickCatcher) {
+            if path != s.path || ws !== s.ws {
+                pointer.cancel()
+                pendingClick = nil
+            }
             path = s.path
             isFolder = s.isFolder
             dropOnly = s.dropOnly
+            commandOnly = s.commandOnly
+            excludedRect = s.excludedRect
+            ws = s.ws
             onClick = s.onClick
             onChevron = s.onChevron
             chevronWidth = s.chevronWidth
@@ -178,129 +199,191 @@ struct TreeClickCatcher: NSViewRepresentable {
             onDragHover = s.onDragHover
             onDrop = s.onDrop
             onDragEnded = s.onDragEnded
-            let id = s.dropOnly ? "tree-root-drop" : "tree-row:\(s.path)"
+            let id = s.dropOnly ? "tree-root-drop" : (s.commandOnly ? "note-drag:\(s.path)" : "tree-row:\(s.path)")
             identifier = NSUserInterfaceItemIdentifier(id)
             setAccessibilityIdentifier(id)
         }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override var mouseDownCanMoveWindow: Bool { false }
+
         /// Steal only a plain left mouse-down (including ⌘/⇧). Right-click, control-click,
-        /// and hover pass through so the SwiftUI context menu and `onHover` keep working.
+        /// and hover pass through so the SwiftUI context menu and onHover keep working.
         /// During a tree-move drag, stay in the hit path so we can highlight and accept the drop.
         override func hitTest(_ point: NSPoint) -> NSView? {
-            guard bounds.contains(point) else { return nil }
-            if Self.moving { return self }
+            guard containsSidebarPoint(point) else { return nil }
+            let e = NSApp.currentEvent
+            if !commandOnly, Self.moving, e?.type != .leftMouseDown { return self }
             if dropOnly { return nil }
-            guard let e = NSApp.currentEvent else { return nil }
-            if e.type == .leftMouseDown && !e.modifierFlags.contains(.control) { return self }
+            guard let e else { return nil }
+            if e.type == .leftMouseDown && !e.modifierFlags.contains(.control) {
+                if commandOnly && !excludedRect.isEmpty {
+                    let local = superview.map { convert(point, from: $0) } ?? point
+                    let top = isFlipped ? local.y - bounds.minY : bounds.maxY - local.y
+                    if excludedRect.contains(CGPoint(x: local.x - bounds.minX, y: top)) { return nil }
+                }
+                return self
+            }
             return nil
         }
+
         override func mouseDown(with event: NSEvent) {
+            if SidebarDrag.isActive { SidebarDrag.finish(cancelled: true) }
+            pointer.cancel()
+            pendingClick = nil
             if dropOnly { return }
             if event.modifierFlags.contains(.control) {
-                pointer.cancel()
-                pendingClick = nil
                 nextResponder?.mouseDown(with: event)
                 return
             }
             let loc = convert(event.locationInWindow, from: nil)
             if chevronWidth > 0 && loc.x < chevronWidth {
-                pointer.cancel()
-                pendingClick = nil
                 onChevron?()
                 return
             }
-            // Chevron clicks toggle immediately and are not a drag source.
-            // A regular click fires now so a folder stays expanded when you let go
-            // and is not armed for drag — a click-drag without ⌘ must not lift a preview.
-            // A ⌘-click is deferred until mouse-up so a ⌘-drag can move files
-            // (or pin a row to Bookmarks) without toggling selection first.
-            switch pointer.mouseDown(command: event.modifierFlags.contains(.command), canDrag: onCommandDrag != nil) {
+            let command = SidebarDrag.isCommand(event.modifierFlags)
+            let canDrag = onCommandDrag != nil
+            // Preserve a multi-selection until we know whether this plain press
+            // is a click or a drag of the selected rows.
+            let preserveSelection = !commandOnly && !event.modifierFlags.contains(.shift)
+                && ws?.treeSelection.isMulti == true && ws?.treeSelection.contains(path) == true
+            let deferClick = commandOnly || ((command || preserveSelection) && canDrag)
+            switch pointer.mouseDown(deferClick: deferClick, canDrag: canDrag) {
             case .clickNow:
                 onClick?(event.modifierFlags)
-                pendingClick = nil
+                if canDrag { rememberPress(event) }
             case .deferClick:
-                pendingClick = event
-                pendingPoint = loc
+                rememberPress(event)
             }
         }
+
+        private func rememberPress(_ event: NSEvent) {
+            pendingClick = event
+            pendingPath = path
+            pendingRoot = ws?.root
+        }
+
         override func mouseDragged(with event: NSEvent) {
             guard let start = pendingClick, let onCommandDrag else { return }
-            let loc = convert(event.locationInWindow, from: nil)
-            let dx = loc.x - pendingPoint.x, dy = loc.y - pendingPoint.y
-            guard pointer.mouseDragged(distanceSquared: Double(dx * dx + dy * dy)) == .startDrag else { return }
-            guard start.modifierFlags.contains(.command) || event.modifierFlags.contains(.command) else { return }
-            let paths = onCommandDrag(path)
-            guard !paths.isEmpty else { return }
+            let distance = TreePointerSession.distanceSquared(from: start.locationInWindow, to: event.locationInWindow)
+            guard pointer.mouseDragged(distanceSquared: distance) == .startDrag else { return }
             pendingClick = nil
-            let isMove = start.modifierFlags.contains(.command) || event.modifierFlags.contains(.command)
-            if isMove { onMoveDrag?(paths) }
-            beginDrag(paths: paths, event: event, isMove: isMove)
+            guard !start.modifierFlags.contains(.control), pendingPath == path else { pointer.cancel(); return }
+            if let ws, ws.root != pendingRoot { pointer.cancel(); return }
+            let paths = onCommandDrag(pendingPath)
+            guard !paths.isEmpty else { pointer.cancel(); return }
+            let workspace = ws
+            let ended = onDragEnded
+            onMoveDrag?(paths)
+            beginDrag(paths: paths, event: event, workspace: workspace, ended: ended)
         }
+
         override func mouseUp(with event: NSEvent) {
             let fire = pointer.mouseUp() == .clickNow
-            if fire, let start = pendingClick {
+            let start = pendingClick
+            pendingClick = nil
+            if fire, let start {
+                if commandOnly {
+                    let local = convert(event.locationInWindow, from: nil)
+                    guard bounds.contains(local) else { return }
+                }
                 onClick?(start.modifierFlags)
             }
-            pendingClick = nil
         }
+
         override func rightMouseDown(with event: NSEvent) { nextResponder?.rightMouseDown(with: event) }
 
-        private func beginDrag(paths: [String], event: NSEvent, isMove: Bool) {
-            dragIsMove = isMove
-            let img = TreeDragPreview.image(paths: paths, isFolder: isFolderPath ?? { _ in false })
-            let size = img.size
-            let loc = convert(event.locationInWindow, from: nil)
-            var items: [NSDraggingItem] = []
-            for (i, p) in paths.enumerated() {
-                let pb = NSPasteboardItem()
-                if i == 0 {
-                    // ⌘-drag keeps the tree-move type so folders still accept it.
-                    // A plain drag uses a vault-path type Bookmarks can pin, which
-                    // the tree itself ignores, so dropping on a folder won't move the file.
-                    pb.setString(paths.joined(separator: "\n"), forType: isMove ? .onyxTreePaths : .onyxVaultPaths)
-                }
-                if let url = urlForPath?(p) {
-                    pb.setString(url.absoluteString, forType: .fileURL)
-                }
-                let item = NSDraggingItem(pasteboardWriter: pb)
-                if i == 0 {
-                    // Frame must match the image size. A wider row-sized frame stretches a
-                    // short image and leaves a black slab around the name.
-                    item.draggingFrame = NSRect(x: loc.x - 16, y: loc.y - size.height / 2, width: size.width, height: size.height)
-                    item.imageComponentsProvider = {
-                        let c = NSDraggingImageComponent(key: .icon)
-                        c.contents = img
-                        c.frame = NSRect(origin: .zero, size: size)
-                        return [c]
-                    }
-                } else {
-                    item.draggingFrame = NSRect(x: loc.x - 16, y: loc.y - size.height / 2, width: 1, height: 1)
-                }
-                items.append(item)
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil {
+                pointer.cancel()
+                pendingClick = nil
             }
-            if isMove { Self.moving = true }
-            beginDraggingSession(with: items, event: event, source: self)
+            super.viewWillMove(toWindow: newWindow)
         }
 
-        func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { dragIsMove ? .move : .copy }
+        private func beginDrag(paths: [String], event: NSEvent, workspace: Workspace?, ended: (() -> Void)?) {
+            let img = TreeDragPreview.image(paths: paths, isFolder: isFolderPath ?? { _ in false })
+            let loc = convert(event.locationInWindow, from: nil)
+            let urls = urlForPath
+            let items = SidebarDrag.items(paths: paths, urlForPath: { urls?($0) }, image: img, at: loc)
+            Self.moving = true
+            SidebarDrag.start(from: self, items: items, event: event, source: self, workspace: workspace) { [weak self] in
+                self?.pointer.cancel()
+                self?.pendingClick = nil
+                Self.moving = false
+                if let workspace { workspace.endTreeDrag() } else { ended?() }
+            }
+        }
+
+        func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+            SidebarDrag.operations(for: context)
+        }
+        // ⌘ enables sidebar dragging. Don't let AppKit filter the allowed operations
+        // down to .generic while that key is held.
+        func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
+
         func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-            Self.moving = false
-            onDragEnded?()
+            SidebarDrag.finish(source: self, cancelled: operation.isEmpty)
         }
 
         override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { hover(sender) }
         override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { hover(sender) }
-        override func draggingExited(_ sender: NSDraggingInfo?) {}
-        override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { hasTreePaths(sender) }
+        override func draggingExited(_ sender: NSDraggingInfo?) {
+            SidebarBlockedFeedback.clear(from: self)
+            if !commandOnly { ws?.clearTreeDropTarget(leaving: path, isFolder: isFolder) }
+        }
+        override func draggingEnded(_ sender: NSDraggingInfo) {
+            SidebarBlockedFeedback.clear(from: self)
+            if !commandOnly { ws?.clearTreeDropTarget(leaving: path, isFolder: isFolder) }
+        }
+        override func wantsPeriodicDraggingUpdates() -> Bool { true }
+        override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+            !hover(sender).isEmpty
+        }
         override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-            guard hasTreePaths(sender) else { return false }
-            onDrop?(path, isFolder)
+            defer { SidebarBlockedFeedback.clear(from: self) }
+            guard valid(sender), let onDrop else { return false }
+            guard SidebarDrag.dropCommandHeld else {
+                ws?.clearTreeDropTarget()
+                return false
+            }
+            guard onDragHover?(path, isFolder) ?? false else {
+                ws?.clearTreeDropTarget()
+                return false
+            }
+            onDrop(path, isFolder)
             return true
         }
 
         private func hover(_ sender: NSDraggingInfo) -> NSDragOperation {
-            guard hasTreePaths(sender) else { return [] }
-            return (onDragHover?(path, isFolder) ?? false) ? .move : []
+            guard valid(sender) else {
+                SidebarBlockedFeedback.clear(from: self)
+                return []
+            }
+            let op = SidebarDrag.preferredOperation(sender.draggingSourceOperationMask, [.move, .generic])
+            guard !op.isEmpty else {
+                SidebarBlockedFeedback.clear(from: self)
+                return []
+            }
+            let allowed = onDragHover?(path, isFolder) ?? false
+            if !allowed {
+                SidebarBlockedFeedback.show(.invalid, on: self)
+                return []
+            }
+            guard SidebarDrag.dropCommandHeld else {
+                if let ws, !ws.dropForbidden { ws.dropForbidden = true }
+                SidebarBlockedFeedback.show(.holdCommand, on: self)
+                return []
+            }
+            SidebarBlockedFeedback.clear(from: self)
+            return op
+        }
+
+        private func valid(_ sender: NSDraggingInfo) -> Bool {
+            guard !commandOnly, hasTreePaths(sender) else { return false }
+            if let ws {
+                guard sender.draggingSource != nil, SidebarDrag.accepts(sender, workspace: ws) else { return false }
+            }
+            return true
         }
 
         private func hasTreePaths(_ sender: NSDraggingInfo) -> Bool {
@@ -308,6 +391,7 @@ struct TreeClickCatcher: NSViewRepresentable {
         }
     }
 }
+
 
 extension NSPasteboard.PasteboardType {
     static let onyxTreePaths = NSPasteboard.PasteboardType("app.onyx.tree-paths")
@@ -343,6 +427,7 @@ struct FileTreeView: View {
                                 path: "",
                                 isFolder: true,
                                 dropOnly: true,
+                                ws: ws,
                                 onClick: { _ in },
                                 onDragHover: { path, isFolder in ws.treeDragHover(on: path, isFolder: isFolder) },
                                 onDrop: { path, isFolder in ws.performTreeDrop(on: path, isFolder: isFolder) },
@@ -458,6 +543,7 @@ struct TreeNodeView: View {
                     TreeClickCatcher(
                         path: node.path,
                         isFolder: node.isFolder,
+                        ws: ws,
                         chevronWidth: node.isFolder ? CGFloat(depth) * 13 + 8 + 12 : 0,
                         onChevron: node.isFolder ? { handleChevron() } : nil,
                         onClick: { flags in
@@ -561,6 +647,7 @@ struct FileMenu: View {
         let note = isFolder ? folderNote : (path.lowercased().hasSuffix(".md") || path.isCanvasPath || path.isBasePath ? path : nil)
         if let note {
             Button("Open") { ws.openNote(note) }
+            Button("Open in New Tab") { ws.openNoteInNewTab(note) }
             Button("Open in Split") { ws.split(.vertical); ws.openNote(note) }
         }
         Button(ws.isBookmarked(path, isFolder: isFolder) ? "Remove Bookmark" : "Bookmark") {
@@ -650,6 +737,7 @@ struct NoteRow: View {
     var linkTitle: String? = nil
     var onLink: (() -> Void)? = nil
     @State private var hover = false
+    @State private var linkFrame: CGRect = .zero
     var body: some View {
         HStack(alignment: .top, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
@@ -663,10 +751,18 @@ struct NoteRow: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(Color.muted)
                     .padding(.top, 2)
+                    .background {
+                        GeometryReader { g in
+                            Color.clear.preference(key: NoteRowLinkFrame.self,
+                                                   value: g.frame(in: .named("note-row-drag")))
+                        }
+                    }
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .coordinateSpace(name: "note-row-drag")
+        .onPreferenceChange(NoteRowLinkFrame.self) { linkFrame = $0 }
         .background(RoundedRectangle(cornerRadius: Radius.control).fill(ws.currentPath == path ? Color.ink.opacity(0.08) : (hover ? Color.ink.opacity(0.04) : .clear)).padding(.horizontal, 5))
         .contentShape(Rectangle())
         .background { if preview { GraphPreviewTrigger(ws: ws, path: path) } }
@@ -676,112 +772,68 @@ struct NoteRow: View {
             GraphPreviewController.shared.close()
             if let line { ws.openNote(path, line: line + 1) } else { ws.openNote(path) }
         }
-        .modifier(VaultPathDraggable(url: ws.root?.appendingPathComponent(path), path: path))
+        .vaultPathDraggable(ws: ws, path: path, excludedRect: onLink != nil && linkTitle != nil ? linkFrame : .zero) {
+            GraphPreviewController.shared.close()
+            if let line { ws.openNote(path, line: line + 1) } else { ws.openNote(path) }
+        }
     }
 }
 
-/// Makes a sidebar or inspector row ⌘-draggable as a vault file URL so it can be
-/// pinned to Bookmarks (search, recent, backlinks) or dropped in Finder.
-/// A plain click-drag is left alone — it must not lift a drag preview.
-private struct VaultPathDraggable: ViewModifier {
-    var url: URL?
-    var path: String? = nil
+private struct NoteRowLinkFrame: PreferenceKey {
+    static let defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        let next = nextValue()
+        if next != .zero { value = next }
+    }
+}
+
+/// Makes a sidebar or inspector row ⌘-draggable. It uses the same payload and
+/// session lifecycle as the file tree, so the note can move into a folder or the
+/// vault root, be pinned to Bookmarks, or be dropped into the editor or Finder.
+struct VaultPathDraggable: ViewModifier {
+    var ws: Workspace
+    var path: String
+    var excludedRect: CGRect = .zero
+    var onCommandClick: () -> Void
+
     func body(content: Content) -> some View {
-        if let url {
-            content.overlay(VaultPathDragCatcher(url: url, path: path))
+        if let root = ws.root, !path.isEmpty {
+            content.overlay(
+                TreeClickCatcher(
+                    path: path,
+                    isFolder: ws.snapshot?.folders.contains(path) == true,
+                    commandOnly: true,
+                    excludedRect: excludedRect,
+                    ws: ws,
+                    onClick: { _ in onCommandClick() },
+                    onCommandDrag: { path in
+                        guard ws.renamingPath == nil, let root = ws.root else { return [] }
+                        guard FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path) else { return [] }
+                        return [path]
+                    },
+                    onMoveDrag: { ws.beginTreeDrag($0) },
+                    urlForPath: { root.appendingPathComponent($0) },
+                    isFolderPath: { ws.snapshot?.folders.contains($0) == true },
+                    onDragEnded: { ws.endTreeDrag() }
+                )
+            )
         } else {
             content
         }
     }
 }
 
-private struct VaultPathDragCatcher: NSViewRepresentable {
-    var url: URL
-    var path: String?
-    func makeNSView(context: Context) -> Catcher {
-        let v = Catcher()
-        v.apply(url: url, path: path)
-        return v
-    }
-    func updateNSView(_ v: Catcher, context: Context) { v.apply(url: url, path: path) }
-
-    final class Catcher: NSView, NSDraggingSource {
-        var url: URL?
-        var path: String?
-        private var pending: NSEvent?
-        private var pendingPoint: NSPoint = .zero
-        private var pointer = TreePointerSession()
-
-        func apply(url: URL, path: String?) {
-            self.url = url
-            self.path = path
-        }
-
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            guard bounds.contains(point) else { return nil }
-            guard let e = NSApp.currentEvent else { return nil }
-            // Only steal a ⌘-left-mouse-down so plain clicks and SwiftUI
-            // taps keep working; without ⌘ there is no drag affordance.
-            if e.type == .leftMouseDown,
-               e.modifierFlags.contains(.command),
-               !e.modifierFlags.contains(.control) {
-                return self
-            }
-            return nil
-        }
-
-        override func mouseDown(with event: NSEvent) {
-            switch pointer.mouseDown(command: true, canDrag: url != nil) {
-            case .deferClick:
-                pending = event
-                pendingPoint = convert(event.locationInWindow, from: nil)
-            case .clickNow:
-                pending = nil
-            }
-        }
-
-        override func mouseDragged(with event: NSEvent) {
-            guard pending != nil, let url else { return }
-            let loc = convert(event.locationInWindow, from: nil)
-            let dx = loc.x - pendingPoint.x, dy = loc.y - pendingPoint.y
-            guard pointer.mouseDragged(distanceSquared: Double(dx * dx + dy * dy)) == .startDrag else { return }
-            pending = nil
-            beginDrag(url: url, event: event)
-        }
-
-        override func mouseUp(with event: NSEvent) {
-            pending = nil
-            _ = pointer.mouseUp()
-        }
-
-        private func beginDrag(url: URL, event: NSEvent) {
-            let pb = NSPasteboardItem()
-            if let path, !path.isEmpty {
-                pb.setString(path, forType: .onyxVaultPaths)
-            }
-            pb.setString(url.absoluteString, forType: .fileURL)
-            let item = NSDraggingItem(pasteboardWriter: pb)
-            let previewPath = path ?? url.lastPathComponent
-            let img = TreeDragPreview.image(paths: [previewPath], isFolder: { _ in false })
-            let size = img.size
-            let loc = convert(event.locationInWindow, from: nil)
-            item.draggingFrame = NSRect(x: loc.x - 16, y: loc.y - size.height / 2, width: size.width, height: size.height)
-            item.imageComponentsProvider = {
-                let c = NSDraggingImageComponent(key: .icon)
-                c.contents = img
-                c.frame = NSRect(origin: .zero, size: size)
-                return [c]
-            }
-            beginDraggingSession(with: [item], event: event, source: self)
-        }
-
-        func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
+extension View {
+    func vaultPathDraggable(ws: Workspace, path: String, excludedRect: CGRect = .zero, onCommandClick: @escaping () -> Void) -> some View {
+        modifier(VaultPathDraggable(ws: ws, path: path, excludedRect: excludedRect, onCommandClick: onCommandClick))
     }
 }
+
 
 struct SearchPanel: View {
     @Bindable var ws: Workspace
     @State private var hits: [SearchHit] = []
+    @State private var semanticHits: [SemanticHit] = []
     @State private var task: Task<Void, Never>?
     @State private var millis = 0
     @FocusState private var focused: Bool
@@ -789,51 +841,124 @@ struct SearchPanel: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Color.faint)
-                TextField("Search vault  ·  tag:  path:  \"phrase\"", text: $ws.searchQuery)
+                TextField(
+                    ws.searchMode == .text ? "Search vault  ·  tag:  path:  \"phrase\"" : "Search by meaning or concept…",
+                    text: $ws.searchQuery
+                )
                     .textFieldStyle(.plain).font(.system(size: 12.5)).focused($focused)
-                Button {
-                    ws.openVaultReplace(query: ws.searchQuery)
-                } label: {
-                    Image(systemName: "arrow.left.arrow.right")
-                        .font(.system(size: 11)).foregroundStyle(Color.muted)
-                        .frame(width: 18, height: 18).contentShape(Rectangle())
+                if ws.searchMode == .text {
+                    Button {
+                        ws.openVaultReplace(query: ws.searchQuery)
+                    } label: {
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.system(size: 11)).foregroundStyle(Color.muted)
+                            .frame(width: 18, height: 18).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Replace in vault (⌥⇧⌘F)")
                 }
-                .buttonStyle(.plain)
-                .help("Replace in vault (⌥⇧⌘F)")
             }
             .padding(8).background(Color.paper, in: RoundedRectangle(cornerRadius: Radius.control))
             .overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(focused ? Color.cursorBlue.opacity(0.55) : Color.hairline, lineWidth: focused ? 1 : 0.8))
             .animation(Motion.hover, value: focused)
-            .padding(10)
+            .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 6)
+
+            // Quiet Text / Meaning mode switch
+            HStack(spacing: 2) {
+                ForEach(Workspace.SearchMode.allCases, id: \.self) { mode in
+                    let active = ws.searchMode == mode
+                    Button {
+                        withAnimation(Motion.quick) { ws.searchMode = mode }
+                    } label: {
+                        Text(mode.rawValue)
+                            .font(.system(size: 11, weight: active ? .medium : .regular))
+                            .foregroundStyle(active ? Color.ink : Color.faint)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                            .background(active ? Color.paper : Color.clear, in: RoundedRectangle(cornerRadius: Radius.control - 1))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: Radius.control - 1)
+                                    .strokeBorder(active ? Color.hairline : Color.clear, lineWidth: 0.6)
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(2)
+            .background(Color.ink.opacity(0.04), in: RoundedRectangle(cornerRadius: Radius.control))
+            .padding(.horizontal, 10).padding(.bottom, 6)
+
             if !ws.searchQuery.isEmpty {
-                Text("\(hits.count == 200 ? "200+" : String(hits.count)) results · \(millis) ms").font(.system(size: 10.5)).foregroundStyle(Color.faint)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 4)
+                if ws.searchMode == .meaning && ws.semanticIndex == nil && ws.isBuildingSemanticIndex {
+                    Text("Indexing notes…").font(.system(size: 10.5)).foregroundStyle(Color.faint)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 4)
+                } else {
+                    let count = ws.searchMode == .text ? hits.count : semanticHits.count
+                    let label = ws.searchMode == .text ? (count == 200 ? "200+" : String(count)) : String(count)
+                    let noun = ws.searchMode == .text ? "results" : "related"
+                    Text("\(label) \(noun) · \(millis) ms").font(.system(size: 10.5)).foregroundStyle(Color.faint)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 4)
+                }
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(hits) { h in NoteRow(ws: ws, path: h.path, detail: h.snippets.first ?? (h.path as NSString).deletingLastPathComponent) }
-                    if ws.searchQuery.isEmpty {
-                        QuietEmpty(title: "Search every note.", hint: "tag:name  ·  path:folder  ·  \"exact phrase\"")
-                    } else if hits.isEmpty && task == nil {
-                        QuietEmpty(title: "Nothing matches.", hint: "Try fewer words, or ⌘O to find a note by name.")
+                    if ws.searchMode == .text {
+                        ForEach(hits) { h in NoteRow(ws: ws, path: h.path, detail: h.snippets.first ?? (h.path as NSString).deletingLastPathComponent) }
+                        if ws.searchQuery.isEmpty {
+                            QuietEmpty(title: "Search every note.", hint: "tag:name  ·  path:folder  ·  \"exact phrase\"")
+                        } else if hits.isEmpty && task == nil {
+                            QuietEmpty(title: "Nothing matches.", hint: "Try fewer words, or ⌘O to find a note by name.")
+                        }
+                    } else {
+                        ForEach(semanticHits) { h in
+                            NoteRow(
+                                ws: ws,
+                                path: h.path,
+                                detail: h.snippet.isEmpty ? (h.path as NSString).deletingLastPathComponent : h.snippet
+                            )
+                        }
+                        if ws.searchQuery.isEmpty {
+                            QuietEmpty(title: "Search by meaning.", hint: "Describe an idea in plain language — runs 100% on-device.")
+                        } else if ws.semanticIndex == nil && ws.isBuildingSemanticIndex {
+                            QuietEmpty(title: "Indexing notes…", hint: "Building the local meaning index in the background.")
+                        } else if semanticHits.isEmpty && task == nil {
+                            QuietEmpty(title: "No close matches.", hint: "Try rephrasing the idea, or switch to Text search.")
+                        }
                     }
                 }.thinScrollers()
             }
         }
         .onAppear { focused = true; run() }
         .onChange(of: ws.searchQuery) { run() }
+        .onChange(of: ws.searchMode) { run() }
+        .onChange(of: ws.semanticGen) { if ws.searchMode == .meaning { run() } }
         .onChange(of: ws.focusSearch) { focused = true }
     }
     func run() {
         task?.cancel()
         let q = ws.searchQuery
-        guard let snap = ws.snapshot, !q.trimmingCharacters(in: .whitespaces).isEmpty else { hits = []; task = nil; return }
-        task = Task {
-            try? await Task.sleep(nanoseconds: 90_000_000)
-            if Task.isCancelled { return }
-            let t0 = Date()
-            let r = await Task.detached { snap.search(q) }.value
-            if !Task.isCancelled { hits = r; millis = Int(Date().timeIntervalSince(t0) * 1000); task = nil }
+        let mode = ws.searchMode
+        guard let snap = ws.snapshot, !q.trimmingCharacters(in: .whitespaces).isEmpty else {
+            hits = []; semanticHits = []; task = nil; return
+        }
+        if mode == .text {
+            task = Task {
+                try? await Task.sleep(nanoseconds: 90_000_000)
+                if Task.isCancelled { return }
+                let t0 = Date()
+                let r = await Task.detached { snap.search(q) }.value
+                if !Task.isCancelled { hits = r; millis = Int(Date().timeIntervalSince(t0) * 1000); task = nil }
+            }
+        } else {
+            guard let sem = ws.semanticIndex else { semanticHits = []; task = nil; return }
+            task = Task {
+                try? await Task.sleep(nanoseconds: 90_000_000)
+                if Task.isCancelled { return }
+                let t0 = Date()
+                let r = await Task.detached { sem.search(q, snapshot: snap) }.value
+                if !Task.isCancelled { semanticHits = r; millis = Int(Date().timeIntervalSince(t0) * 1000); task = nil }
+            }
         }
     }
 }
@@ -888,6 +1013,7 @@ struct InspectorView: View {
 struct LinksPane: View {
     @Bindable var ws: Workspace
     @State private var showUnlinked = false
+    @State private var showRelated = true
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -923,8 +1049,38 @@ struct LinksPane: View {
                             }
                         }
                     }
+
+                    // On-device Related Notes (conceptually similar, not already directly linked)
+                    let _ = ws.semanticGen
+                    let related: [SemanticHit] = ws.semanticIndex?.relatedNotes(to: note.path, snapshot: snap, limit: 8) ?? []
+                    let relatedLabel = ws.semanticIndex == nil && ws.isBuildingSemanticIndex
+                        ? "RELATED NOTES"
+                        : "RELATED NOTES · \(related.count)"
+                    HStack(spacing: Space.s) {
+                        Button { withAnimation(Motion.quick) { showRelated.toggle() } } label: {
+                            HStack(spacing: Space.xs) {
+                                Image(systemName: "chevron.right").rotationEffect(.degrees(showRelated ? 90 : 0)).font(.system(size: 8, weight: .semibold))
+                                Text(relatedLabel).font(.system(size: TypeScale.label, weight: .semibold)).tracking(0.8)
+                            }.foregroundStyle(Color.faint)
+                        }.buttonStyle(.plain)
+                        Spacer(minLength: 0)
+                    }.padding(.horizontal, 14).padding(.top, 14).padding(.bottom, showRelated ? 4 : 0)
+                    if showRelated {
+                        if ws.semanticIndex == nil && ws.isBuildingSemanticIndex {
+                            Text("Indexing…")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(Color.faint)
+                                .padding(.horizontal, 14).padding(.vertical, 6)
+                        } else if related.isEmpty {
+                            QuietEmpty(title: "No related notes yet.", hint: "Conceptually similar notes that aren't already linked here.")
+                        } else {
+                            ForEach(related) { h in
+                                NoteRow(ws: ws, path: h.path)
+                            }
+                        }
+                    }
                 } else {
-                    QuietEmpty(title: "Open a note to see its links.", hint: "Backlinks, unlinked mentions, and partOf / related rows for the current note.").padding(.top, Space.xs)
+                    QuietEmpty(title: "Open a note to see its links.", hint: "Backlinks, unlinked mentions, related notes, and partOf / related rows for the current note.").padding(.top, Space.xs)
                 }
             }.padding(.vertical, 8).thinScrollers()
         }
@@ -999,6 +1155,7 @@ struct GitPanel: View {
                 Button { ws.openNote(c) } label: {
                     Label((c as NSString).lastPathComponent, systemImage: "doc.on.doc").font(.system(size: 11.5)).lineLimit(1)
                 }.buttonStyle(.plain).foregroundStyle(Color.ink).padding(.horizontal, 12)
+                .vaultPathDraggable(ws: ws, path: c) { ws.openNote(c) }
                 .help("Both versions were kept. Merge what you need into the original, then delete this copy.")
             }
         } else {

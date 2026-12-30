@@ -205,17 +205,21 @@ struct GraphPreviewCard: View {
             case .sibling: style = StrokeStyle(lineWidth: 0.55, dash: [1, 3])
             default: style = StrokeStyle(lineWidth: 0.7)
             }
+            let tone = n.role == .related ? Color.cursorBlue : Color.ink
             let opacity = n.role == .sibling ? 0.18 : (hot == n.path ? 0.65 : 0.34)
-            ctx.stroke(line, with: .color((n.role == .related ? Color.cursorBlue : Color.ink).opacity(opacity)), style: style)
+            ctx.stroke(line, with: .color(tone.opacity(opacity)), style: style)
         }
         var taken: [CGRect] = []
         let order = graph.nodes.sorted { a, b in (a.path == hot ? 0 : (a.role == .center ? 1 : (a.role == .sibling ? 3 : 2))) < (b.path == hot ? 0 : (b.role == .center ? 1 : (b.role == .sibling ? 3 : 2))) }
+        GraphPlate.pool(&ctx, at: cp, radius: 28, alpha: 0.13)
+        if let hot, let n = graph.nodes.first(where: { $0.path == hot }), n.role != .center {
+            GraphPlate.pool(&ctx, at: point(n, s), radius: 16, alpha: 0.1)
+        }
         for n in graph.nodes {
             let p = point(n, s)
             let r: CGFloat = n.role == .center ? 7 : (n.role == .sibling ? 3.2 : 4.6)
             let tint = n.role == .center ? Color.cursorBlue : ClusterPalette.color(n.path.split(separator: "/").first.map(String.init) ?? "vault")
             let rect = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
-            if n.role == .center { ctx.fill(Path(ellipseIn: rect.insetBy(dx: -5, dy: -5)), with: .color(tint.opacity(0.14))) }
             ctx.fill(Path(ellipseIn: rect), with: .color(tint.opacity(n.role == .sibling ? 0.34 : 0.92)))
             if hot == n.path { ctx.stroke(Path(ellipseIn: rect.insetBy(dx: -3, dy: -3)), with: .color(Color.cursorBlue), lineWidth: 1) }
         }

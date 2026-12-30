@@ -134,4 +134,46 @@ final class SplitLayoutTests: XCTestCase {
         // --vault on a real path is fine; only /tmp vaults and hooks are skipped.
         XCTAssertTrue(SessionPersistence.isEnabled(environment: [:], arguments: ["Onyx", "--vault", notes], vaultPath: notes))
     }
+
+    func testLegacySinglePathPaneJSONDecodesIntoOneTabPane() {
+        let legacyJSON = """
+        {"axis":"vertical","ratios":[0.5,0.5],"panes":[{"path":"Home.md","isGraph":false},{"path":"Notes/A.md","isGraph":false}],"focused":1}
+        """.data(using: .utf8)!
+        let decoded = SplitLayout.decode(legacyJSON)
+        XCTAssertNotNil(decoded)
+        XCTAssertEqual(decoded?.panes.count, 2)
+        XCTAssertEqual(decoded?.panes[0].tabs, [SplitLayout.Tab(path: "Home.md", isGraph: false)])
+        XCTAssertEqual(decoded?.panes[0].activeTab, 0)
+        XCTAssertEqual(decoded?.panes[1].tabs, [SplitLayout.Tab(path: "Notes/A.md", isGraph: false)])
+        XCTAssertEqual(decoded?.panes[1].path, "Notes/A.md")
+        XCTAssertEqual(decoded?.focused, 1)
+    }
+
+    func testMultiTabRoundTripAndSanitize() {
+        let layout = SplitLayout(
+            axis: .vertical,
+            ratios: [0.5, 0.5],
+            panes: [
+                SplitLayout.Pane(tabs: [
+                    SplitLayout.Tab(path: "Missing.md"),
+                    SplitLayout.Tab(path: "Home.md"),
+                    SplitLayout.Tab(path: "Notes/A.md"),
+                ], activeTab: 2),
+                SplitLayout.Pane(tabs: [
+                    SplitLayout.Tab(path: "Gone.md"),
+                ], activeTab: 0),
+            ],
+            focused: 0
+        )
+        let data = layout.encoded()!
+        let decoded = SplitLayout.decode(data)!
+        XCTAssertEqual(decoded, layout)
+
+        // Sanitizing drops missing tabs, remaps activeTab, and drops empty panes.
+        let clean = decoded.sanitized(existing: { $0 == "Home.md" || $0 == "Notes/A.md" }, total: 1000)!
+        XCTAssertEqual(clean.panes.count, 1)
+        XCTAssertEqual(clean.panes[0].tabs.map(\.path), ["Home.md", "Notes/A.md"])
+        XCTAssertEqual(clean.panes[0].activeTab, 1)
+        XCTAssertEqual(clean.panes[0].path, "Notes/A.md")
+    }
 }

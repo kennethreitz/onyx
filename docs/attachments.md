@@ -54,7 +54,7 @@ This means `shortest` and `absolute` Markdown links display correctly from notes
 
 ## Opening attachments
 
-Any file in the vault that isn't a note, canvas, or base opens in the pane, the way a note does. It takes the place of the note in that pane, joins back/forward history and Recent, and ⌘[ (or the back chevron in the file's header) returns you to the note. You can open an attachment:
+Any file in the vault that isn't a note, canvas, or base opens in the pane, the way a note does. It takes the place of the note in that pane, joins back/forward history and Recent, and ⌥⌘[ (or the back chevron in the file's header) returns you to the note. You can open an attachment:
 
 - from the reader: click a `[[file]]` link, a Markdown `[text](file)` link, an embedded image, or the "name ↗" link on an audio, video, or PDF embed;
 - from the editor: ⌘-click `[[file]]`, `![[file]]`, `[text](file)`, or `![](file)`;

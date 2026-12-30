@@ -48,13 +48,14 @@ struct Camera: Equatable { var zoom: Double; var pan: SIMD2<Double> }
 /// stay hidden until Filter → Show orphans (satellites, no list). In the atlas, double-click
 /// a folder circle to fill the view, or double-click empty space (or Esc) to fit all;
 /// Esc still closes the overlay when the whole vault is already in view. Hover graph cards
-/// are unchanged (title-bar button, links, inspector).
+/// use the same plate: one pool of slate behind the note, hairline rings, small caps.
 struct GraphView: View {
     @Bindable var ws: Workspace
     /// In a pane beside notes rather than as an overlay: keys stay with the editor, scroll only
     /// zooms under the pointer, and the focus graph follows the note you're on.
     var docked = false
     @State private var frameInWindow: CGRect = .zero
+    @State private var hostWindow = GraphWindowReference()
     var store: GraphStore { ws.graphStore }
 
     // focus state
@@ -116,6 +117,7 @@ struct GraphView: View {
                 setFocus(i)
             }
         }
+        .background(GraphWindowReader(reference: hostWindow).frame(width: 0, height: 0))
         .onDisappear {
             pendingClick?.cancel(); pendingClick = nil
             store.atlasEscapesToFit = nil
@@ -488,13 +490,15 @@ struct GraphView: View {
         func dimmed(_ i: Int) -> Bool { hover != nil && !hoverN.contains(i) && i != f }
         let center = screen(cp, c)
 
-        // faint ring guides, like a printed diagram
+        // ruled circles, like a plate
         let r1 = layout.filter { $0.ring == 1 }.map { simd_length($0.pos) }.max() ?? 0
         let r2 = layout.filter { $0.ring == 2 }.map { simd_length($0.pos) }.min() ?? 0
-        for (r, o) in [(r1, 0.07), (r2, 0.045)] where r > 0 {
+        for (r, o) in [(r1, 0.09), (r2, 0.05)] where r > 0 {
             let rr = r * c.zoom
-            ctx.stroke(Path(ellipseIn: CGRect(x: center.x - rr, y: center.y - rr, width: rr * 2, height: rr * 2)), with: .color(ink.opacity(o * t)), style: StrokeStyle(lineWidth: 0.6, dash: [2, 4]))
+            ctx.stroke(Path(ellipseIn: CGRect(x: center.x - rr, y: center.y - rr, width: rr * 2, height: rr * 2)), with: .color(ink.opacity(o * t)), lineWidth: 0.5)
         }
+        let cr = nodeRadius(g.degree[f], ring: 0) * max(0.7, min(c.zoom, 1.4))
+        GraphPlate.pool(&ctx, at: center, radius: max(40, cr * 5.4))
         // exiting nodes fade toward the old center
         for (i, p0) in exiting {
             let p = p0 + (cp - p0) * t * 0.4
@@ -521,7 +525,8 @@ struct GraphView: View {
                 var path = Path(); path.move(to: screen(p, c))
                 path.addQuadCurve(to: screen(q, c), control: screen((p + q) * 0.35 + cp * 0.3, c))
                 let kind = g.edgeKind(n.node, j)
-                ctx.stroke(path, with: .color((kind == .related ? accent : ink).opacity(hot ? 0.5 : (hover == nil ? (kind == .link ? 0.07 : 0.14) : 0.03))),
+                let tone = kind == .related ? accent : ink
+                ctx.stroke(path, with: .color(tone.opacity(hot ? 0.5 : (hover == nil ? (kind == .link ? 0.07 : 0.14) : 0.03))),
                            style: StrokeStyle(lineWidth: kind == .partOf ? 0.95 : 0.6, dash: kind == .related ? [1.5, 3] : []))
             }
         }
@@ -562,16 +567,14 @@ struct GraphView: View {
             let a = (from[n.node] == nil ? t : 1) * (dimmed(n.node) ? 0.25 : 1)
             let r = nodeRadius(g.degree[n.node], ring: n.ring) * max(0.7, min(c.zoom, 1.4))
             let rect = CGRect(x: s.x - r, y: s.y - r, width: r * 2, height: r * 2)
+            let tint = n.ring == 0 ? accent : ClusterPalette.color(g.folders[n.node].split(separator: "/").first.map(String.init) ?? "vault")
             if n.ring == 0 {
-                ctx.fill(Path(ellipseIn: rect.insetBy(dx: -5, dy: -5)), with: .color(accent.opacity(0.14)))
                 ctx.fill(Path(ellipseIn: rect), with: .color(accent))
             } else if n.ring == 1 && !n.outgoing {
                 // linked *from* this note only: a hollow ring, like a citation
                 ctx.fill(Path(ellipseIn: rect), with: .color(Color.paper))
-                let tint = ClusterPalette.color(g.folders[n.node].split(separator: "/").first.map(String.init) ?? "vault")
                 ctx.stroke(Path(ellipseIn: rect), with: .color(tint.opacity(0.95 * a)), lineWidth: 1.3)
             } else {
-                let tint = ClusterPalette.color(g.folders[n.node].split(separator: "/").first.map(String.init) ?? "vault")
                 ctx.fill(Path(ellipseIn: rect), with: .color(tint.opacity((n.ring == 2 ? 0.5 : 0.92) * a)))
             }
             if m.contains(n.node) { ctx.stroke(Path(ellipseIn: rect.insetBy(dx: -3.5, dy: -3.5)), with: .color(accent), lineWidth: 1.2) }
@@ -594,7 +597,14 @@ struct GraphView: View {
             let dir = n.ring == 0 ? SIMD2(0.0, 1.0) : simd_normalize(p - cp)
             let anchor: UnitPoint
             var at: CGPoint
-            if n.ring == 0 { anchor = .top; at = CGPoint(x: s.x, y: s.y + r + 8) }
+            if n.ring == 0 {
+                anchor = .top; at = CGPoint(x: s.x, y: s.y + r + 8)
+                let folder = g.folders[n.node].split(separator: "/").last.map(String.init) ?? ""
+                if !folder.isEmpty {
+                    let cap = GraphPlate.smallCaps(folder, size: 10, tracking: 1.4).foregroundColor(Color.faint)
+                    placer.place(&ctx, cap, at: CGPoint(x: s.x, y: s.y - r - 9), anchor: .bottom, force: true, halo: (GraphPlate.smallCaps(folder, size: 10, tracking: 1.4).foregroundColor(Color.paper), 1.6))
+                }
+            }
             else if dir.x > 0.35 { anchor = .leading; at = CGPoint(x: s.x + r + 5, y: s.y) }
             else if dir.x < -0.35 { anchor = .trailing; at = CGPoint(x: s.x - r - 5, y: s.y) }
             else if dir.y > 0 { anchor = .top; at = CGPoint(x: s.x, y: s.y + r + 3) }
@@ -655,11 +665,13 @@ struct GraphView: View {
             let isHover = hoverCluster == ci
             let hasCurrent = currentIdx.map { cl.members.contains($0) } ?? false
             if cl.level == 0 {
-                ctx.fill(Path(ellipseIn: rect), with: .color(tint.opacity(0.07 + (isHover && subA < 0.5 ? 0.05 : 0))))
-                ctx.stroke(Path(ellipseIn: rect), with: .color(tint.opacity(0.55)), lineWidth: hasCurrent ? 1.4 : 0.9)
+                let fill = 0.055 + (isHover && subA < 0.5 ? 0.04 : 0) + (hasCurrent ? 0.025 : 0)
+                GraphPlate.region(&ctx, rect: rect, color: tint, fill: fill, rule: hasCurrent ? 0.45 : 0.28)
+                ctx.stroke(Path(ellipseIn: rect), with: .color(tint.opacity(hasCurrent ? 0.75 : 0.5)), lineWidth: hasCurrent ? 1.15 : 0.7)
             } else if subA > 0.01 {
-                ctx.fill(Path(ellipseIn: rect), with: .color(tint.opacity((0.06 + (isHover ? 0.05 : 0)) * subA * (1 - noteA * 0.4))))
-                ctx.stroke(Path(ellipseIn: rect), with: .color(tint.opacity(0.4 * subA)), style: StrokeStyle(lineWidth: 0.7, dash: noteA > 0.5 ? [2, 3] : []))
+                let fade = subA * (1 - noteA * 0.4)
+                GraphPlate.region(&ctx, rect: rect, color: tint, fill: (0.05 + (isHover ? 0.04 : 0)) * fade, rule: 0.3 * fade)
+                ctx.stroke(Path(ellipseIn: rect), with: .color(tint.opacity(0.4 * subA)), style: StrokeStyle(lineWidth: 0.6, dash: noteA > 0.5 ? [2, 3] : []))
             }
         }
         // orphans, if asked for: the faintest ink on the page
@@ -680,6 +692,12 @@ struct GraphView: View {
                     ctx.stroke(path, with: .color(ink.opacity(0.5)), lineWidth: 0.7)
                 } }
             }
+            for (i, p) in a.notePos where i == currentIdx || i == hover {
+                let s = screen(p, c)
+                guard view.contains(s) else { continue }
+                let r = nodeRadius(g.degree[i]) * min(1.5, max(0.5, rel / 3.5))
+                GraphPlate.pool(&ctx, at: s, radius: max(16, r * 3.6), alpha: (i == currentIdx ? 0.16 : 0.09) * noteA)
+            }
             for (i, p) in a.notePos {
                 let s = screen(p, c)
                 guard view.contains(s) else { continue }
@@ -688,7 +706,6 @@ struct GraphView: View {
                 let rect = CGRect(x: s.x - r, y: s.y - r, width: r * 2, height: r * 2)
                 let tint = a.noteCluster[i].map { colors[$0] } ?? ink
                 if i == currentIdx {
-                    ctx.fill(Path(ellipseIn: rect.insetBy(dx: -4, dy: -4)), with: .color(accent.opacity(0.18 * noteA)))
                     ctx.fill(Path(ellipseIn: rect), with: .color(accent.opacity(noteA)))
                 } else {
                     ctx.fill(Path(ellipseIn: rect), with: .color(tint.opacity(noteA * (dim ? 0.2 : 0.9))))
@@ -698,7 +715,7 @@ struct GraphView: View {
         } else if !m.isEmpty || currentIdx != nil {
             for i in m.union(currentIdx.map { [$0] } ?? []) { if let p = a.notePos[i] {
                 let s = screen(p, c); let r = i == currentIdx ? 3.6 : 2.6
-                if i == currentIdx { ctx.fill(Path(ellipseIn: CGRect(x: s.x - r - 3, y: s.y - r - 3, width: r * 2 + 6, height: r * 2 + 6)), with: .color(accent.opacity(0.22))) }
+                if i == currentIdx { GraphPlate.pool(&ctx, at: s, radius: 18, alpha: 0.14) }
                 ctx.fill(Path(ellipseIn: CGRect(x: s.x - r, y: s.y - r, width: r * 2, height: r * 2)), with: .color(i == currentIdx ? accent : ink.opacity(0.7)))
             } }
         }
@@ -721,23 +738,29 @@ struct GraphView: View {
             let t = Text(g.names[i]).font(Theme.serif(11.5))
             placer.place(&ctx, t.foregroundColor(ink), at: CGPoint(x: sp.x, y: sp.y + 6), anchor: .top, halo: (t.foregroundColor(paper), haloW))
         } }
-        // Region titles at their centroids: big, bold, tinted, haloed; they shrink and fade as you zoom in.
+        // Region titles: letterspaced small caps in ink, a short rule in the region's color, the count in italic.
         let tops = a.clusters.indices.filter { a.clusters[$0].level == 0 }.sorted { a.clusters[$0].members.count > a.clusters[$1].members.count }
         let topFade = 1 - 0.82 * smooth(1.5, 3.0, rel)
         for ci in tops {
             let cl = a.clusters[ci]
             let s = screen(cl.center, c), r = cl.radius * c.zoom
             guard CGRect(x: s.x - r, y: s.y - r, width: 2 * r, height: 2 * r).intersects(view) else { continue }
-            let size = CGFloat(min(34, max(15, r / 4.2)))
+            let size = CGFloat(min(16, max(11.5, r / 9)))
             let tint = colors[ci]
-            let title = Text(cl.label).font(Theme.titleSerif(size))
-            let count = Text("\(cl.members.count) notes").font(Theme.serif(max(10.5, size * 0.42)))
-            let at = subA > 0.5 ? CGPoint(x: s.x, y: s.y - r * 0.5) : s
-            let placed = placer.place(&ctx, title.foregroundColor(tint), at: at, anchor: .center, force: ci == tops.first,
-                                      halo: (title.foregroundColor(paper), 2.6), outline: title.foregroundColor(tint.opacity(0.16)), opacity: topFade)
+            let title = GraphPlate.smallCaps(cl.label, size: size, tracking: max(1.05, size * 0.09))
+            let count = Text("\(cl.members.count) notes").font(Theme.serif(11, italic: true))
+            let at = subA > 0.5 ? CGPoint(x: s.x, y: s.y - r * 0.55) : s
+            let placed = placer.place(&ctx, title.foregroundColor(ink), at: at, anchor: .center, force: ci == tops.first,
+                                      halo: (title.foregroundColor(paper), 2.2), opacity: topFade)
             if placed && subA < 0.5 {
-                placer.place(&ctx, count.foregroundColor(Color.muted), at: CGPoint(x: at.x, y: at.y + size * 0.7), anchor: .top, force: true,
-                             halo: (count.foregroundColor(paper), 1.8), opacity: topFade * (1 - subA * 2))
+                let ruleW = min(72, max(28, size * CGFloat(min(cl.label.count, 14)) * 0.38))
+                let y = at.y + size * 0.7
+                var rule = Path()
+                rule.move(to: CGPoint(x: at.x - ruleW / 2, y: y))
+                rule.addLine(to: CGPoint(x: at.x + ruleW / 2, y: y))
+                ctx.stroke(rule, with: .color(tint.opacity(0.7 * topFade)), lineWidth: 0.6)
+                placer.place(&ctx, count.foregroundColor(Color.muted), at: CGPoint(x: at.x, y: y + 5), anchor: .top, force: true,
+                             halo: (count.foregroundColor(paper), 1.6), opacity: topFade * (1 - subA * 2))
             }
         }
         if subA > 0.3 {
@@ -746,12 +769,11 @@ struct GraphView: View {
                 let cl = a.clusters[ci]
                 let s = screen(cl.center, c), r = cl.radius * c.zoom
                 guard view.contains(s), r > 14 else { continue }
-                let tint = colors[ci]
-                let size = CGFloat(min(20, max(11.5, r / 4.5))) * (noteA > 0.5 ? 0.8 : 1)
-                let t = Text(cl.label).font(Theme.serif(size, bold: true))
+                let size = CGFloat(min(13, max(10.5, r / 6))) * (noteA > 0.5 ? 0.85 : 1)
+                let t = GraphPlate.smallCaps(cl.label, size: size, tracking: 0.95)
                 let at = noteA > 0.5 ? CGPoint(x: s.x, y: s.y - r - 3) : s
-                placer.place(&ctx, t.foregroundColor(tint), at: at, anchor: noteA > 0.5 ? .bottom : .center,
-                             halo: (t.foregroundColor(paper), 2.2), outline: t.foregroundColor(tint.opacity(0.22)), opacity: subA * (1 - noteA * 0.25))
+                placer.place(&ctx, t.foregroundColor(ink.opacity(0.8)), at: at, anchor: noteA > 0.5 ? .bottom : .center,
+                             halo: (t.foregroundColor(paper), 1.8), opacity: subA * (1 - noteA * 0.25))
             }
         }
         if noteA > 0.5 && labelSpacing > 11 {
@@ -769,24 +791,19 @@ struct GraphView: View {
     var header: some View {
         HStack(spacing: 12) {
             if !docked { NavChevrons(ws: ws) }
-            Picker("", selection: $ws.graphAtlas) {
-                Text("Focus").tag(false)
-                Text("Atlas").tag(true)
-            }.pickerStyle(.segmented).frame(width: 140).labelsHidden()
+            PlateChoice(options: [("Focus", false), ("Atlas", true)], value: $ws.graphAtlas)
             if ws.graphAtlas {
-                Picker("", selection: $grouping) {
-                    Text("Folders").tag(Atlas.Grouping.folders)
-                    Text("Tags").tag(Atlas.Grouping.tags)
-                }.pickerStyle(.segmented).frame(width: 130).labelsHidden()
+                PlateChoice(options: [("Folders", Atlas.Grouping.folders), ("Tags", .tags)], value: $grouping)
             }
             filterMenu
-            HStack(spacing: 5) {
-                Image(systemName: "magnifyingglass").font(.system(size: 10.5)).foregroundStyle(Color.faint)
-                TextField("Highlight notes", text: $query).textFieldStyle(.plain).font(.system(size: 12)).focused($searchFocused)
+            HStack(spacing: 8) {
+                Text("find").font(.custom("LMRomanCaps10-Regular", size: 10)).tracking(1.2).foregroundStyle(Color.faint)
+                TextField("a note", text: $query).textFieldStyle(.plain).font(Theme.serif(13)).focused($searchFocused)
                     .onSubmit { jumpToMatch() }
             }
-            .padding(.horizontal, 8).padding(.vertical, 5).frame(width: 130)
-            .background(Color.paper, in: RoundedRectangle(cornerRadius: Radius.control)).overlay(RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Color.hairline))
+            .padding(.bottom, 3)
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.hairline).frame(height: 0.5) }
+            .frame(width: 148)
             Spacer(minLength: 0)
             if docked {
                 Button { ws.closeGraphPane() } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.muted).frame(width: 22, height: 22) }
@@ -821,7 +838,13 @@ struct GraphView: View {
             }
             if !folderFilter.isEmpty || !tagFilter.isEmpty || recency > 0 { Button("Clear filters") { folderFilter = ""; tagFilter = ""; recency = 0 } }
         } label: {
-            Label(filterLabel, systemImage: "line.3.horizontal.decrease").font(.system(size: 11.5))
+            HStack(spacing: 4) {
+                Text(filterLabel == "Filter" ? "filter" : filterLabel)
+                    .font(filterLabel == "Filter" ? .custom("LMRomanCaps10-Regular", size: 11) : Theme.serif(12.5))
+                    .tracking(filterLabel == "Filter" ? 1.15 : 0)
+                Image(systemName: "chevron.down").font(.system(size: 7, weight: .semibold))
+            }
+            .foregroundStyle(filterLabel == "Filter" ? Color.faint : Color.ink)
         }
         .menuStyle(.borderlessButton).fixedSize()
     }
@@ -929,7 +952,7 @@ struct GraphView: View {
             }
             Spacer(minLength: 0)
         }
-        .font(.system(size: 10.5)).foregroundStyle(Color.muted)
+        .font(Theme.serif(11, italic: true)).foregroundStyle(Color.muted)
         .padding(.horizontal, 16).padding(.bottom, 12).frame(height: 30)
     }
 
@@ -945,7 +968,11 @@ struct GraphView: View {
     func installMonitors() {
         guard monitors.isEmpty else { return }
         if let m = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { e in
-            var loc = e.window.map { w -> CGPoint in let p = e.locationInWindow; return CGPoint(x: p.x, y: (w.contentView?.bounds.height ?? 0) - p.y) } ?? .zero
+            // Local monitors receive events for every window. Leave Settings and other
+            // windows alone, even when their pointer coordinates overlap the graph.
+            guard let w = e.window, w === hostWindow.view?.window, let content = w.contentView else { return e }
+            let p = e.locationInWindow
+            var loc = CGPoint(x: p.x, y: content.bounds.height - p.y)
             guard frameInWindow.contains(loc) else { return e }
             if docked {
                 guard ws.overlay == .none else { return e }
@@ -980,5 +1007,28 @@ struct GraphView: View {
             default: return e
             }
         }) { monitors.append(m) }
+    }
+}
+
+@MainActor
+private final class GraphWindowReference {
+    weak var view: NSView?
+}
+
+private struct GraphWindowReader: NSViewRepresentable {
+    let reference: GraphWindowReference
+
+    final class Anchor: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Anchor {
+        let view = Anchor()
+        reference.view = view
+        return view
+    }
+
+    func updateNSView(_ view: Anchor, context: Context) {
+        reference.view = view
     }
 }

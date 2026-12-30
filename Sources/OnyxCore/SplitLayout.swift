@@ -1,17 +1,73 @@
 import Foundation
 
-/// Saved split for one vault: axis, ratios, and the note (or docked graph) in each pane.
+/// Saved split/tab layout for one vault: axis, ratios, and the tabs (or docked graph) in each pane.
 /// Stored beside the other per-vault keys (`recent`, `treeSort`).
 public struct SplitLayout: Codable, Equatable, Sendable {
     public enum Axis: String, Codable, Sendable { case vertical, horizontal }
 
-    public struct Pane: Codable, Equatable, Sendable {
+    public struct Tab: Codable, Equatable, Sendable {
         public var path: String?
         public var isGraph: Bool
 
         public init(path: String?, isGraph: Bool = false) {
             self.path = path
             self.isGraph = isGraph
+        }
+    }
+
+    public struct Pane: Codable, Equatable, Sendable {
+        public var path: String?
+        public var isGraph: Bool
+        public var tabs: [Tab]
+        public var activeTab: Int
+
+        public init(path: String?, isGraph: Bool = false) {
+            self.path = path
+            self.isGraph = isGraph
+            self.tabs = [Tab(path: path, isGraph: isGraph)]
+            self.activeTab = 0
+        }
+
+        public init(tabs: [Tab], activeTab: Int = 0) {
+            let safeTabs = tabs.isEmpty ? [Tab(path: nil, isGraph: false)] : tabs
+            let safeActive = min(max(activeTab, 0), safeTabs.count - 1)
+            self.tabs = safeTabs
+            self.activeTab = safeActive
+            self.path = safeTabs[safeActive].path
+            self.isGraph = safeTabs[safeActive].isGraph
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case path, isGraph, tabs, activeTab
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            let legacyPath = try c.decodeIfPresent(String.self, forKey: .path)
+            let legacyGraph = try c.decodeIfPresent(Bool.self, forKey: .isGraph) ?? false
+            if let decodedTabs = try c.decodeIfPresent([Tab].self, forKey: .tabs), !decodedTabs.isEmpty {
+                let decodedActive = try c.decodeIfPresent(Int.self, forKey: .activeTab) ?? 0
+                let clamped = min(max(decodedActive, 0), decodedTabs.count - 1)
+                self.tabs = decodedTabs
+                self.activeTab = clamped
+                self.path = decodedTabs[clamped].path
+                self.isGraph = decodedTabs[clamped].isGraph
+            } else {
+                self.path = legacyPath
+                self.isGraph = legacyGraph
+                self.tabs = [Tab(path: legacyPath, isGraph: legacyGraph)]
+                self.activeTab = 0
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            let safeTabs = tabs.isEmpty ? [Tab(path: path, isGraph: isGraph)] : tabs
+            let clamped = min(max(activeTab, 0), safeTabs.count - 1)
+            try c.encodeIfPresent(safeTabs[clamped].path, forKey: .path)
+            try c.encode(safeTabs[clamped].isGraph, forKey: .isGraph)
+            try c.encode(safeTabs, forKey: .tabs)
+            try c.encode(clamped, forKey: .activeTab)
         }
     }
 
@@ -33,8 +89,8 @@ public struct SplitLayout: Codable, Equatable, Sendable {
         try? JSONDecoder().decode(SplitLayout.self, from: data)
     }
 
-    /// Keep graph panes and notes that still exist, remap focus, and clamp ratios
-    /// to a `minPane` floor in `total` points along the axis. Nil when nothing useful remains.
+    /// Keep graph panes and tabs whose notes still exist, remap focus and active tabs, and clamp
+    /// ratios to a `minPane` floor in `total` points along the axis. Nil when nothing useful remains.
     public func sanitized(existing: (String) -> Bool, total: Double, minPane: Double = PaneRatios.minPane) -> SplitLayout? {
         var kept: [Pane] = []
         var keptRatios: [Double] = []
@@ -42,10 +98,31 @@ public struct SplitLayout: Codable, Equatable, Sendable {
         let oldFocused = panes.isEmpty ? 0 : min(max(focused, 0), panes.count - 1)
         var newFocused = 0
         for (i, p) in panes.enumerated() {
-            let keep = p.isGraph || (p.path.map(existing) ?? false)
-            guard keep else { continue }
+            let sourceTabs = p.tabs.isEmpty ? [Tab(path: p.path, isGraph: p.isGraph)] : p.tabs
+            let oldActive = min(max(p.activeTab, 0), sourceTabs.count - 1)
+            var keptTabs: [Tab] = []
+            var fallbackActive = 0
+            for (ti, t) in sourceTabs.enumerated() {
+                let keepTab = t.isGraph || (t.path.map(existing) ?? false)
+                guard keepTab else { continue }
+                if ti <= oldActive { fallbackActive = keptTabs.count }
+                keptTabs.append(t)
+            }
+            guard !keptTabs.isEmpty else { continue }
+            let mappedActive: Int
+            let activeTab = sourceTabs[oldActive]
+            if activeTab.isGraph || (activeTab.path.map(existing) ?? false) {
+                var idx = 0
+                for ti in 0..<oldActive {
+                    let t = sourceTabs[ti]
+                    if t.isGraph || (t.path.map(existing) ?? false) { idx += 1 }
+                }
+                mappedActive = idx
+            } else {
+                mappedActive = min(fallbackActive, keptTabs.count - 1)
+            }
             if i == oldFocused { newFocused = kept.count }
-            kept.append(p)
+            kept.append(Pane(tabs: keptTabs, activeTab: mappedActive))
             keptRatios.append(i < r.count ? r[i] : 0)
         }
         guard kept.contains(where: { !$0.isGraph && $0.path != nil }) else { return nil }

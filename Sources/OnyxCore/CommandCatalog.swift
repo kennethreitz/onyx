@@ -76,6 +76,12 @@ public enum CommandCatalog {
         cmd("highlight", "Toggle Highlight", .format, [], "highlighter"),
         cmd("inlinecode", "Toggle Inline Code", .format, [], "chevron.left.forwardslash.chevron.right"),
         cmd("comment", "Toggle Comment", .format, [.command("/")], "eye.slash"),
+        cmd("critic-add", "Suggest Addition", .format, [], "plus.bubble"),
+        cmd("critic-del", "Suggest Deletion", .format, [], "minus.bubble"),
+        cmd("critic-sub", "Suggest Substitution", .format, [], "arrow.left.arrow.right"),
+        cmd("critic-mark", "Mark for Review", .format, [], "highlighter"),
+        cmd("critic-comment", "Add Review Comment", .format, [], "text.quote"),
+        cmd("critic-review", "Review CriticMarkup", .view, [.command("c", shift: true)], "checkmark.bubble"),
         cmd("wikilink", "Insert Wikilink", .format, [], "link"),
         cmd("mdlink", "Insert Markdown Link", .format, [], "link.badge.plus"),
         cmd("h1", "Heading 1", .format, [], "textformat.size"),
@@ -108,6 +114,7 @@ public enum CommandCatalog {
         cmd("focus", "Focus Mode", .view, [.command("f", control: true)], "arrow.up.left.and.arrow.down.right"),
         cmd("files", "Show Sidebar", .view, [.command("k")], "folder"),
         cmd("search", "Search Vault", .view, [.command("f", shift: true)], "magnifyingglass"),
+        cmd("semanticsearch", "Search by Meaning", .view, [], "text.magnifyingglass"),
         cmd("recent", "Recent Files", .view, [.command("r", shift: true)], "clock"),
         cmd("bookmarks", "Bookmarks", .view, [.command("b", shift: true)], "bookmark"),
         cmd("tags", "Tags", .view, [.command("t", shift: true)], "number"),
@@ -122,7 +129,7 @@ public enum CommandCatalog {
         cmd("dark", "Appearance: Dark", .view, [], "moon"),
         cmd("system", "Appearance: Match System", .view, [], "circle.lefthalf.filled"),
         cmd("synclog", "Show Sync Log", .view, [], "list.bullet.rectangle"),
-        // Folding: ⌥⌘[ / ⌥⌘] already page daily notes, so these follow Xcode's ⌥⌘← / ⌥⌘→.
+        // Folding: ⌥⌘[ / ⌥⌘] are Back / Forward, so these follow Xcode's ⌥⌘← / ⌥⌘→.
         cmd("fold", "Fold Section", .view, [.command("\u{F702}", option: true)], "chevron.right"),
         cmd("unfold", "Unfold Section", .view, [.command("\u{F703}", option: true)], "chevron.down"),
         cmd("togglefold", "Toggle Fold", .view, [], "chevron.up.chevron.down"),
@@ -133,11 +140,11 @@ public enum CommandCatalog {
         cmd("zoomreset", "Actual Size", .view, [.command("0")], "1.magnifyingglass"),
 
         // Navigate
-        cmd("daily", "Today’s Daily Note", .navigate, [.command("t"), .command("\\")], "calendar"),
-        cmd("daily-prev", "Previous Daily Note", .navigate, [.command("[", option: true)], "calendar.badge.minus"),
-        cmd("daily-next", "Next Daily Note", .navigate, [.command("]", option: true)], "calendar.badge.plus"),
-        cmd("back", "Back", .navigate, [.command("[")], "chevron.left"),
-        cmd("forward", "Forward", .navigate, [.command("]")], "chevron.right"),
+        cmd("daily", "Today’s Daily Note", .navigate, [.command("\\")], "calendar"),
+        cmd("daily-prev", "Previous Daily Note", .navigate, [.command("[")], "calendar.badge.minus"),
+        cmd("daily-next", "Next Daily Note", .navigate, [.command("]")], "calendar.badge.plus"),
+        cmd("back", "Back", .navigate, [.command("[", option: true)], "chevron.left"),
+        cmd("forward", "Forward", .navigate, [.command("]", option: true)], "chevron.right"),
         cmd("home", "Homepage", .navigate, [.command("h", shift: true)], "house"),
         cmd("random", "Open Random Note", .navigate, [], "shuffle"),
         cmd("graph", "Focus Graph", .navigate, [.command("g")], "point.3.connected.trianglepath.dotted"),
@@ -148,7 +155,15 @@ public enum CommandCatalog {
         cmd("headings", "Jump to Heading…", .navigate, [], "list.bullet.indent"),
         cmd("revealtree", "Reveal in Sidebar", .navigate, [], "sidebar.left"),
 
-        // Pane
+        // Pane & Tabs
+        cmd("newtab", "New Tab", .pane, [.command("t")], "plus.square"),
+        cmd("reopentab", "Reopen Closed Tab", .pane, [.command("t", shift: true, option: true)], "arrow.uturn.backward.square"),
+        cmd("nexttab", "Next Tab", .pane, [.command("]", shift: true)], "chevron.right.square"),
+        cmd("prevtab", "Previous Tab", .pane, [.command("[", shift: true)], "chevron.left.square"),
+        cmd("duplicatetab", "Duplicate Tab", .pane, [], "plus.square.on.square"),
+        cmd("closeothertabs", "Close Other Tabs", .pane, [], "xmark.square"),
+        cmd("closetoright", "Close Tabs to the Right", .pane, [], "xmark.square"),
+        cmd("tabtosplit", "Open Tab in Split", .pane, [], "rectangle.split.2x1"),
         cmd("split", "Split Side by Side", .pane, [.command("d")], "rectangle.split.2x1"),
         cmd("splitdown", "Split Stacked", .pane, [.command("d", shift: true)], "rectangle.split.1x2"),
         cmd("closepane", "Close Pane", .pane, [.command("w")], "xmark.square"),

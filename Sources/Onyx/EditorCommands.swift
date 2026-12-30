@@ -53,6 +53,11 @@ extension Workspace {
         case "highlight": wrap("==")
         case "inlinecode": wrap("`")
         case "comment": wrap("%%")
+        case "critic-add": applyEdit { CriticMarkup.wrap($0, $1, kind: .addition) }
+        case "critic-del": applyEdit { CriticMarkup.wrap($0, $1, kind: .deletion) }
+        case "critic-sub": applyEdit { CriticMarkup.wrap($0, $1, kind: .substitution) }
+        case "critic-mark": applyEdit { CriticMarkup.wrap($0, $1, kind: .highlight) }
+        case "critic-comment": applyEdit { CriticMarkup.wrap($0, $1, kind: .comment) }
         case "wikilink": applyEdit { EditCommands.insertWikilink($0, $1) }
         case "mdlink": applyEdit { EditCommands.insertMarkdownLink($0, $1) }
         case "bullet": applyEdit { EditCommands.toggleLines($0, $1, .bullet) }
@@ -83,6 +88,7 @@ extension Workspace {
     /// Catalog ids of the Format commands, in menu order (nil = divider).
     static let formatMenu: [String?] = [
         "bold", "italic", "strike", "highlight", "inlinecode", "comment", nil,
+        "critic-add", "critic-del", "critic-sub", "critic-mark", "critic-comment", nil,
         "wikilink", "mdlink", nil,
         "h1", "h2", "h3", "h4", "h5", "h6", nil,
         "bullet", "numbered", "checklist", "checkbox", "quote", "indent", "outdent", nil,

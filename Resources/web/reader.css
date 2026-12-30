@@ -93,8 +93,9 @@ pre code .kw { font-weight: 700; }
    on each side, 1.2rem gutter, and never more than the visible room so a
    sidenote shift cannot hide the figure. A Mermaid figure is scaled to the
    bled width as long as node labels stay at least ~13px; only then does it
-   scroll, starting at the left edge. Fitted (and smaller) diagrams are
-   centered; overflowing ones are not.
+   scroll, starting at the left edge. One taller than the reading pane is
+   scaled down to that pane (labels at least ~11px). Fitted (and smaller)
+   diagrams are centered; overflowing ones are not.
 
    The wrap itself does not scroll. An inner `.onyx-scroll` is the scroller,
    so the custom track and edge fades (absolutely positioned on the wrap)
@@ -226,6 +227,50 @@ mark.hltr-yellow { background: #FFF3A3A6; } mark.hltr-green { background: #BBFAB
 mark.hltr-blue { background: #ADCCFFA6; } mark.hltr-purple { background: #D2B3FFA6; } mark.hltr-grey { background: #CACFD9A6; }
 .theme-dark mark[class^="hltr-"] { color: #1a1a18; }
 
+/* CriticMarkup: proposed edits in the note. Accept / Reject sit above the span. */
+.critic {
+  position: relative; display: inline; padding: 0.05em 0.12em;
+  border-radius: 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.critic-add { background: color-mix(in srgb, #3f7a5c 14%, transparent); }
+.critic-del { background: color-mix(in srgb, #a8423c 12%, transparent); }
+.critic-sub { background: color-mix(in srgb, #5a7a9e 10%, transparent); }
+.critic-mark mark.critic-hl { background: var(--highlight); }
+.critic-comment { background: color-mix(in srgb, var(--text-faint) 10%, transparent); }
+.critic ins { text-decoration: none; background: color-mix(in srgb, #3f7a5c 18%, transparent); padding: 0 0.06em; }
+.critic del { text-decoration: line-through; color: var(--text-muted); background: color-mix(in srgb, #a8423c 12%, transparent); padding: 0 0.06em; }
+.critic-sub del { margin-right: 0.2em; }
+.critic-note {
+  font-family: var(--font-interface); font-size: 0.82em; font-style: italic;
+  color: var(--text-muted); margin-left: 0.35em; white-space: nowrap;
+}
+.critic-note::before { content: "· "; }
+.critic-actions {
+  /* Flush to the span (no air gap): a gap drops :hover before the pointer reaches Accept/Reject. */
+  display: none; position: absolute; left: 0; bottom: 100%; z-index: 4;
+  gap: 4px; padding: 2px; background: var(--background-primary);
+  border: 0.8px solid var(--border); border-radius: 5px;
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--text-normal) 8%, transparent);
+  font-family: var(--font-interface); font-size: 10.5px; line-height: 1;
+}
+/* Invisible bridge under the chip so subpixel gaps and a slow pointer still keep :hover. */
+.critic-actions::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 8px;
+}
+.critic:hover > .critic-actions, .critic:focus-within > .critic-actions { display: inline-flex; }
+.critic-actions button {
+  appearance: none; border: 0; background: transparent; color: var(--text-muted);
+  padding: 3px 7px; border-radius: 3px; cursor: pointer; letter-spacing: 0.02em;
+}
+.critic-actions button:hover { color: var(--text-normal); background: color-mix(in srgb, var(--text-normal) 6%, transparent); }
+.critic-actions .critic-accept:hover { color: #3f7a5c; }
+.critic-actions .critic-reject:hover { color: #a8423c; }
+body.print .critic-actions { display: none !important; }
+.theme-dark .critic-add { background: color-mix(in srgb, #82c49e 16%, transparent); }
+.theme-dark .critic-del { background: color-mix(in srgb, #e2827a 14%, transparent); }
+.theme-dark .critic ins { background: color-mix(in srgb, #82c49e 22%, transparent); }
+.theme-dark .critic del { background: color-mix(in srgb, #e2827a 16%, transparent); }
+
 .tag { font-family: var(--font-monospace); font-size: 0.9em; color: var(--text-muted); text-decoration: none; cursor: pointer; }
 .tag:hover { color: var(--text-normal); }
 
@@ -346,7 +391,9 @@ a.file-open:hover { color: var(--text-normal) !important; }
    Natural size, centered when it fits. A diagram wider than the measure
    may use the bleed. A figure is scaled to the bled width as long as
    labels stay at least ~13px; only then does it scroll, starting at the
-   left so every node is reachable. Small ones are not upscaled. Default
+   left so every node is reachable. A figure taller than the reading pane
+   is scaled down to that pane, labels at least ~11px. Small ones are not
+   upscaled. Default
    overflow is visible so a tight figure is not given a scrollbar.
    Block layout (not flex): a scrolling flex box with justify-content
    toggling between center and start made horizontal trackpad scrolling

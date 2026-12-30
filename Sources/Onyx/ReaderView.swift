@@ -236,11 +236,25 @@ struct ReaderView: NSViewRepresentable {
             if preview, !["open", "url", "tag"].contains(type) { return }   // a preview only navigates
             switch type {
             case "open":
+                let inNewTab = (body["newTab"] as? Bool) == true
                 if let p = body["path"] as? String, !p.isEmpty, ws.snapshot?.notes[p] != nil || ws.snapshot?.attachments[p] != nil {
                     GraphPreviewController.shared.close()
-                    if let line = body["line"] as? Int { ws.openNote(p, line: line) }
-                    else { ws.openNote(p, heading: body["heading"] as? String) }
-                } else if let t = body["target"] as? String { ws.openLink(t) }
+                    let line = body["line"] as? Int
+                    let h = body["heading"] as? String
+                    if inNewTab {
+                        ws.openNoteInBackgroundTab(p, heading: h, line: line, sourcePane: preview ? nil : paneID)
+                    } else if let line {
+                        ws.openNote(p, line: line)
+                    } else {
+                        ws.openNote(p, heading: h)
+                    }
+                } else if let t = body["target"] as? String {
+                    if inNewTab {
+                        ws.openLink(t, from: renderedPath, inNewTab: true, background: true, sourcePane: preview ? nil : paneID)
+                    } else {
+                        ws.openLink(t)
+                    }
+                }
             case "preview":
                 if let p = body["path"] as? String, !p.isEmpty, let webView,
                    let x = body["x"] as? Double, let y = body["y"] as? Double,
@@ -302,6 +316,10 @@ struct ReaderView: NSViewRepresentable {
                 if let l = body["line"] as? Double { ws.reportOutline(paneID, l) }
             case "diffExpand":
                 if let i = body["index"] as? Int { onDiffExpand?(i) }
+            case "critic":
+                if !preview, let raw = body["raw"] as? String {
+                    ws.resolveCritic(raw: raw, occurrence: body["occ"] as? Int ?? 0, accept: body["accept"] as? Bool ?? true)
+                }
             default: break
             }
         }

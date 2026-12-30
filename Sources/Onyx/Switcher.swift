@@ -254,9 +254,17 @@ enum PaletteCommands {
             item("rename", title: "Rename file…") { DispatchQueue.main.async { ws.confirmRenameCurrent() } },
             item("move", title: "Move note to…") { DispatchQueue.main.async { ws.beginMoveCurrent() } },
             item("delete", title: "Delete note…") { DispatchQueue.main.async { ws.confirmTrashCurrent() } },
+            item("newtab") { ws.newTab() },
+            item("reopentab") { ws.reopenClosedTab() },
+            item("nexttab") { ws.selectNextTab(1) },
+            item("prevtab") { ws.selectNextTab(-1) },
+            item("duplicatetab") { ws.duplicateTab() },
+            item("closeothertabs") { ws.closeOtherTabs() },
+            item("closetoright") { ws.closeTabsToRight() },
+            item("tabtosplit") { ws.openTabInSplit() },
             item("split") { ws.split(.vertical) },
             item("splitdown") { ws.split(.horizontal) },
-            item("closepane") { ws.closePane() },
+            item("closepane", title: ws.focusedHasMultipleTabs ? "Close Tab" : nil) { if !ws.closeTab() { ws.closePane() } },
             item("nextpane") { ws.focusNextPane() },
             item("daily", title: "Open today’s daily note") { ws.openDaily() },
             item("back") { ws.goBack() },
@@ -270,12 +278,14 @@ enum PaletteCommands {
             item("newfolder") { ws.newFolder() },
             item("files", title: "Show files") { ws.toggleSidebar(.files) },
             item("search", title: "Search vault") { ws.sidebarTab = .search; if !ws.sidebarVisible { ws.toggleSidebar() }; ws.focusSearch += 1 },
+            item("semanticsearch", title: "Search by meaning") { ws.openSemanticSearch() },
             item("recent") { ws.toggleSidebar(.recent) },
             item("bookmarks") { ws.toggleSidebar(.bookmarks) },
             item("bookmark", title: "Bookmark / unbookmark this note") { ws.toggleBookmark() },
             item("tags") { ws.toggleSidebar(.tags) },
             item("git") { ws.toggleSidebar(.git) },
             item("notehistory", title: "Version history of this note") { ws.showNoteHistory() },
+            item("critic-review", title: "Review CriticMarkup") { DispatchQueue.main.async { ws.toggleCriticReview() } },
             item("synclog") { DispatchQueue.main.async { ws.show(.syncLog) } },
             item("inspector", title: "Show the outline sidebar") { ws.toggleInspector() },
             item("outline") { ws.toggleInspector() },
@@ -383,11 +393,13 @@ enum PaletteCommands {
         return scored.sorted { $0.0 > $1.0 }.prefix(60).map(\.1)
     }
 
-    @MainActor static func notes(_ ws: Workspace, _ q: String) -> [PaletteItem] {
+    @MainActor static func notes(_ ws: Workspace, _ q: String, openInNewTab: Bool = false) -> [PaletteItem] {
         guard let snap = ws.snapshot else { return [] }
         func item(_ path: String, _ title: String, _ folder: String) -> PaletteItem {
             PaletteItem(id: path, title: title, subtitle: folder,
-                        openInSplit: { ws.split(.vertical); ws.openNote(path) }) { ws.openNote(path) }
+                        openInSplit: { ws.split(.vertical); ws.openNote(path) }) {
+                if openInNewTab { ws.openNoteInNewTab(path) } else { ws.openNote(path) }
+            }
         }
         if q.trimmingCharacters(in: .whitespaces).isEmpty {
             // recent notes; a fresh vault falls back to the most recently edited

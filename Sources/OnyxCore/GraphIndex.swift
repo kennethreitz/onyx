@@ -25,34 +25,66 @@ public struct GraphIndex: Sendable {
         // Canvases join the graph as nodes linking to their file cards (as in Obsidian).
         g.ids = (Array(snap.notes.keys) + snap.canvases.keys.filter { snap.notes[$0] == nil }).sorted()
         for (i, p) in g.ids.enumerated() { g.index[p] = i }
-        g.out = Array(repeating: [], count: g.ids.count)
-        g.inn = Array(repeating: [], count: g.ids.count)
-        g.partOf = Array(repeating: [], count: g.ids.count)
-        g.related = Array(repeating: [], count: g.ids.count)
-        for (i, p) in g.ids.enumerated() {
-            guard let n = snap.notes[p] else {
+        let count = g.ids.count
+        g.names.reserveCapacity(count)
+        g.folders.reserveCapacity(count)
+        g.mtimes.reserveCapacity(count)
+        g.tags.reserveCapacity(count)
+        g.out = Array(repeating: [], count: count)
+        g.inn = Array(repeating: [], count: count)
+        g.partOf = Array(repeating: [], count: count)
+        g.related = Array(repeating: [], count: count)
+        var relPairs = [[Int]](repeating: [], count: count)
+        for p in g.ids {
+            if let n = snap.notes[p] {
+                g.names.append(n.name)
+                g.folders.append(n.folder)
+                g.mtimes.append(n.mtime)
+                g.tags.append(n.summary.tags)
+            } else {
                 g.names.append(((p as NSString).lastPathComponent as NSString).deletingPathExtension)
                 g.folders.append((p as NSString).deletingLastPathComponent)
                 g.mtimes.append(snap.attachments[p] ?? .distantPast)
                 g.tags.append([])
-                g.out[i] = Set((snap.canvasLinks[p] ?? []).compactMap { g.index[$0] }).subtracting([i]).sorted()
-                continue
             }
-            g.names.append(n.name)
-            g.folders.append(n.folder)
-            g.mtimes.append(n.mtime)
-            g.tags.append(n.summary.tags)
-            var seen = Set<Int>()
-            for l in n.summary.links {
-                guard let t = snap.resolve(l.target, from: p), let j = g.index[t], j != i else { continue }
-                seen.insert(j)
-                switch l.fieldKey.map(InlineField.kind) {
-                case "partof": g.partOf[i].append(j)
-                case "related", "relatesto": g.related[i].insert(j); g.related[j].insert(i)
-                default: break
+        }
+        let ids = g.ids
+        let index = g.index
+        g.out.withUnsafeMutableBufferPointer { outBuf in
+            g.partOf.withUnsafeMutableBufferPointer { partBuf in
+                relPairs.withUnsafeMutableBufferPointer { relBuf in
+                    let ob = outBuf.baseAddress!
+                    let pb = partBuf.baseAddress!
+                    let rb = relBuf.baseAddress!
+                    DispatchQueue.concurrentPerform(iterations: count) { i in
+                        let p = ids[i]
+                        guard let n = snap.notes[p] else {
+                            ob[i] = Set((snap.canvasLinks[p] ?? []).compactMap { index[$0] }).subtracting([i]).sorted()
+                            return
+                        }
+                        var seen = Set<Int>()
+                        var partOf: [Int] = []
+                        var rel: [Int] = []
+                        for l in n.summary.links {
+                            guard let t = snap.resolve(l.target, from: p), let j = index[t], j != i else { continue }
+                            seen.insert(j)
+                            if let fk = l.fieldKey {
+                                switch InlineField.kind(fk) {
+                                case "partof": partOf.append(j)
+                                case "related", "relatesto": rel.append(j)
+                                default: break
+                                }
+                            }
+                        }
+                        ob[i] = seen.sorted()
+                        pb[i] = partOf
+                        rb[i] = rel
+                    }
                 }
             }
-            g.out[i] = seen.sorted()
+        }
+        for i in 0..<count {
+            for j in relPairs[i] { g.related[i].insert(j); g.related[j].insert(i) }
         }
         for i in g.ids.indices { for j in g.out[i] { g.inn[j].append(i) } }
         g.parts = Array(repeating: [], count: g.ids.count)

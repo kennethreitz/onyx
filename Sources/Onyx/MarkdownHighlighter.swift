@@ -92,7 +92,11 @@ struct MarkdownHighlighter {
         let body = NSRange(location: fm.bodyOffset, length: ns.length - fm.bodyOffset)
         let footnotes = Self.footnote.matches(in: s, range: body).map(\.range).filter { !skip($0) }
         let big = ns.length >= Self.partialMinLength
-        let shape = Shape(body: fm.bodyOffset, spans: big ? codeBlocks + comments + footnotes + Self.fieldExclusions.matches(in: s, range: full).map(\.range) : [])
+        let criticSpans = CriticMarkup.find(s, frontmatter: fm, codeRanges: codeBlocks, comments: comments)
+        let multilineCritic = big ? criticSpans.map(\.fullRange).filter {
+            ns.range(of: "\n", options: [], range: $0).location != NSNotFound
+        } : []
+        let shape = Shape(body: fm.bodyOffset, spans: big ? codeBlocks + comments + footnotes + multilineCritic + Self.fieldExclusions.matches(in: s, range: full).map(\.range) : [])
         var region = full
         if let e = edit, let previous, big, e.range.location > fm.bodyOffset,
            NSMaxRange(e.range) <= ns.length, previous.shifted(by: e) == shape {
@@ -190,8 +194,54 @@ struct MarkdownHighlighter {
         }
         each(Self.strike) { m in ts.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: Theme.muted], range: m.range(at: 2)) }
         each(Self.highlight) { m in
-            ts.addAttributes([.backgroundColor: Theme.highlight], range: m.range(at: 2))
+            // CriticMarkup `{==…==}` is styled below; bare `==` is Obsidian's highlighter.
+            let at = m.range.location
+            if at > 0, (s as NSString).character(at: at - 1) == 0x7B { return }
             ts.addAttributes(faint, range: m.range(at: 1)); ts.addAttributes(faint, range: m.range(at: 3))
+            let inner = m.range(at: 2)
+            let body = (s as NSString).substring(with: inner)
+            if let peeled = HighlightColor.peel(body) {
+                let emoji = NSRange(location: inner.location, length: peeled.emojiLength)
+                let rest = NSRange(location: inner.location + peeled.emojiLength, length: inner.length - peeled.emojiLength)
+                if let e = clip(emoji) { ts.addAttributes(faint, range: e) }
+                let wash = rest.length > 0 ? rest : inner
+                if let w = clip(wash) {
+                    let hex = HighlightColor.table.first { $0.color == peeled.color }?.hex ?? 0xFFF3A3
+                    ts.addAttributes([.backgroundColor: NSColor(hex: hex, alpha: 0.55)], range: w)
+                }
+            } else {
+                ts.addAttributes([.backgroundColor: Theme.highlight], range: inner)
+            }
+        }
+        // CriticMarkup: proposed edits. Markers faint; content washed (add / del / sub / mark / note).
+        for span in criticSpans {
+            guard let r = clip(span.fullRange) else { continue }
+            let mark = NSIntersectionRange(span.range, r)
+            if mark.length > 0 {
+                let inner = NSRange(location: span.range.location + 3, length: max(0, span.range.length - 6))
+                let wash = NSIntersectionRange(inner, r).length > 0 ? NSIntersectionRange(inner, r) : mark
+                switch span.kind {
+                case .addition:
+                    ts.addAttributes([.backgroundColor: NSColor(hex: 0x3f7a5c, alpha: 0.14)], range: wash)
+                case .deletion:
+                    ts.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: Theme.muted, .backgroundColor: NSColor(hex: 0xa8423c, alpha: 0.10)], range: wash)
+                case .substitution:
+                    ts.addAttributes([.backgroundColor: NSColor(hex: 0x5a7a9e, alpha: 0.12)], range: wash)
+                case .highlight:
+                    ts.addAttributes([.backgroundColor: Theme.highlight], range: wash)
+                case .comment:
+                    ts.addAttributes([.foregroundColor: Theme.muted, .obliqueness: 0.15], range: wash)
+                }
+                let head = NSRange(location: span.range.location, length: min(3, span.range.length))
+                let tailLoc = NSMaxRange(span.range) - 3
+                if tailLoc >= span.range.location {
+                    if let h = clip(head) { ts.addAttributes(faint, range: h) }
+                    if let t = clip(NSRange(location: tailLoc, length: 3)) { ts.addAttributes(faint, range: t) }
+                }
+            }
+            if let cr = span.commentRange, let c = clip(cr) {
+                ts.addAttributes([.foregroundColor: Theme.faint, .obliqueness: 0.15], range: c)
+            }
         }
         each(Self.mark) { m in
             let name = (s as NSString).substring(with: m.range(at: 1)).lowercased()
@@ -199,7 +249,35 @@ struct MarkdownHighlighter {
             ts.addAttributes(faint, range: m.range)
             ts.addAttributes([.backgroundColor: NSColor(hex: hex, alpha: 0.55), .foregroundColor: Theme.ink], range: m.range(at: 2))
         }
-        each(Self.code) { m in ts.addAttributes([.font: Theme.editorMonoFont(currentSize(ts, m.range.location)), .foregroundColor: Theme.muted, .backgroundColor: Theme.paperAlt], range: m.range) }
+        each(Self.code) { m in
+            ts.addAttributes([.font: Theme.editorMonoFont(currentSize(ts, m.range.location)), .foregroundColor: Theme.muted, .backgroundColor: Theme.paperAlt], range: m.range)
+            // Inline code keeps its font, but still belongs to the proposed edit around it.
+            var lo = 0, hi = criticSpans.count
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if NSMaxRange(criticSpans[mid].range) <= m.range.location { lo = mid + 1 } else { hi = mid }
+            }
+            var index = lo
+            while index < criticSpans.count, criticSpans[index].range.location < NSMaxRange(m.range) {
+                let span = criticSpans[index]
+                index += 1
+                let inner = NSRange(location: span.range.location + 3, length: max(0, span.range.length - 6))
+                let overlap = NSIntersectionRange(inner, m.range)
+                guard overlap.length > 0 else { continue }
+                switch span.kind {
+                case .addition:
+                    ts.addAttribute(.backgroundColor, value: NSColor(hex: 0x3f7a5c, alpha: 0.14), range: overlap)
+                case .deletion:
+                    ts.addAttributes([.strikethroughStyle: NSUnderlineStyle.single.rawValue, .backgroundColor: NSColor(hex: 0xa8423c, alpha: 0.10)], range: overlap)
+                case .substitution:
+                    ts.addAttribute(.backgroundColor, value: NSColor(hex: 0x5a7a9e, alpha: 0.12), range: overlap)
+                case .highlight:
+                    ts.addAttribute(.backgroundColor, value: Theme.highlight, range: overlap)
+                case .comment:
+                    break
+                }
+            }
+        }
         each(Self.url) { m in ts.addAttributes([.foregroundColor: Theme.muted, .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: Theme.border], range: m.range) }
         each(Self.mdLink) { m in
             ts.addAttributes(faint, range: m.range)

@@ -225,6 +225,16 @@ test('==highlight== becomes a mark, including across a line break', () => {
   assert.match(multi, /<mark>this highlight<br>\s*continues across a line<\/mark>/);
 });
 
+test('Obsidian color-emoji highlights hide the emoji and set hltr-*', () => {
+  const out = html('a ==🟡warm== and ==🔵cool== and ==🔴!!== z');
+  assert.match(out, /<mark class="hltr-yellow">warm<\/mark>/);
+  assert.match(out, /<mark class="hltr-blue">cool<\/mark>/);
+  assert.match(out, /<mark class="hltr-red">!!<\/mark>/);
+  assert.doesNotMatch(out, /🟡|🔵|🔴/);
+  // Unknown emoji stays visible; default mark.
+  assert.match(html('==🟤brown=='), /<mark>🟤brown<\/mark>/);
+});
+
 test('mark CSS clones decoration on each line so a wrap does not paint a full-width band', () => {
   const css = fs.readFileSync(path.join(web, 'reader.css'), 'utf8');
   const rule = css.match(/mark,\s*\.highlight\s*\{[^}]*\}/);
@@ -426,6 +436,36 @@ test('mermaidFit honors a measured label font when it differs from 15px', () => 
   const scroll = Tset().mermaidFit(2000, 1000, 18);
   assert.equal(scroll.mode, 'scroll');
   assert.ok(Math.abs(scroll.scale - 13 / 18) < 1e-9);
+});
+
+test('mermaidFit compresses a tall figure to the reading pane', () => {
+  const T = Tset();
+  assert.equal(T.MERMAID_MIN_PAGE_LABEL_PX, 11);
+  // Fits the column, too tall for a 700px pane: 800 * (700/800) = 700, labels 13.1px.
+  const fit = T.mermaidFit(600, 700, 15, 800, 700);
+  assert.equal(fit.mode, 'fit');
+  assert.equal(fit.scrollable, false);
+  assert.ok(Math.abs(fit.scale - 700 / 800) < 1e-9);
+  assert.ok(Math.abs(fit.layoutHeight - 700) < 1e-6);
+  assert.ok(Math.abs(fit.layoutWidth - 600 * 700 / 800) < 1e-6);
+  assert.ok(15 * fit.scale >= 11);
+  // Shorter than the pane: leave it alone.
+  const short = T.mermaidFit(600, 700, 15, 400, 700);
+  assert.equal(short.mode, 'natural');
+  assert.equal(short.scale, 1);
+  // So tall that 11px labels still overflow: stop at the floor and let the page scroll.
+  const huge = T.mermaidFit(600, 700, 15, 1400, 700);
+  assert.equal(huge.mode, 'fit');
+  assert.equal(huge.scrollable, false);
+  assert.ok(Math.abs(huge.scale - 11 / 15) < 1e-9);
+  assert.ok(huge.layoutHeight > 700);
+  // Width fitting still applies, then height may shrink further inside the bleed.
+  const both = T.mermaidFit(1100, 1000, 15, 800, 700);
+  assert.equal(both.mode, 'fit');
+  assert.equal(both.scrollable, false);
+  assert.ok(Math.abs(both.scale - 700 / 800) < 1e-9);
+  assert.ok(both.layoutWidth < 1000);
+  assert.ok(Math.abs(both.layoutHeight - 700) < 1e-6);
 });
 
 test('reader CSS fades both overflow edges and hides the native bar', () => {
@@ -884,4 +924,26 @@ test('scroll-spy cache helpers are exported and a miss then a hit agree', () => 
   const c = O._readOutlineLine();
   assert.equal(a, b);
   assert.equal(b, c);
+});
+
+test('CriticMarkup: additions, deletions, substitutions, marks, comments', () => {
+  const out = html('A {++new++} and {--old--} and {~~a~>b~~} and {==hi==}{>>why<<} and {>>alone<<}.');
+  assert.match(out, /class="critic critic-add"/);
+  assert.match(out, /<ins>new<\/ins>/);
+  assert.match(out, /class="critic critic-del"/);
+  assert.match(out, /<del>old<\/del>/);
+  assert.match(out, /class="critic critic-sub"/);
+  assert.match(out, /<del>a<\/del><ins>b<\/ins>/);
+  assert.match(out, /class="critic critic-mark"/);
+  assert.match(out, /class="critic-hl">hi<\/mark>/);
+  assert.match(out, /class="critic-note">why<\/span>/);
+  assert.match(out, /class="critic critic-comment"/);
+  assert.match(out, /class="critic-note">alone<\/span>/);
+});
+
+test('CriticMarkup leaves bare ==highlight== alone', () => {
+  const out = html('plain ==lit== and {==reviewed==}.');
+  assert.match(out, /<mark>lit<\/mark>/);
+  assert.match(out, /class="critic critic-mark"/);
+  assert.match(out, /class="critic-hl">reviewed<\/mark>/);
 });

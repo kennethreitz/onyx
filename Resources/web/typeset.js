@@ -337,27 +337,54 @@
     el.style.marginRight = '';
   }
 
-  /** Mermaid theme font and the smallest label we will scale to (px). */
+  /** Mermaid theme font and the smallest label we will scale to (px).
+      Wide figures stop at 13px and scroll sideways. A figure taller than the
+      reading pane may go a step smaller (11px) so the whole of it fits on
+      that pane; below that the page scrolls. */
   const MERMAID_FONT_PX = 15;
   const MERMAID_MIN_LABEL_PX = 13;
+  const MERMAID_MIN_PAGE_LABEL_PX = 11;
 
   /** How to present a Mermaid SVG of `natural` CSS pixels in a bled wrap of
-      `bleedW`. Scale to fit as long as labels stay at least MERMAID_MIN_LABEL_PX
-      (from `fontPx`, defaulting to Mermaid's 15px). That floor is high enough
-      to keep a wide tree readable; wider than that, shrink only to the floor
-      and scroll the rest from the left edge. */
-  function mermaidFit(natural, bleedW, fontPx) {
+      `bleedW`. Scale to fit the width as long as labels stay at least
+      MERMAID_MIN_LABEL_PX (from `fontPx`, defaulting to Mermaid's 15px). Wider
+      than that, shrink only to the floor and scroll the rest from the left
+      edge. When `naturalH` and `maxH` are given and the figure is taller than
+      the reading pane, scale down further so it fits that pane, stopping at
+      MERMAID_MIN_PAGE_LABEL_PX. */
+  function mermaidFit(natural, bleedW, fontPx, naturalH, maxH) {
     const font = (fontPx > 0 ? fontPx : MERMAID_FONT_PX);
     const minScale = MERMAID_MIN_LABEL_PX / font;
+    const pageMin = MERMAID_MIN_PAGE_LABEL_PX / font;
     const nw = +natural || 0, bw = +bleedW || 0;
-    if (!nw || !bw || nw <= bw + 1) {
-      return { mode: 'natural', scale: 1, layoutWidth: nw, scrollable: false };
+    const nh = +naturalH || 0, mh = +maxH || 0;
+    let mode = 'natural', scale = 1, scrollable = false, layoutWidth = nw;
+    if (nw && bw && nw > bw + 1) {
+      const fitScale = bw / nw;
+      if (fitScale + 1e-6 >= minScale) {
+        mode = 'fit';
+        scale = fitScale;
+        layoutWidth = bw;
+      } else {
+        mode = 'scroll';
+        scale = minScale;
+        layoutWidth = nw * minScale;
+        scrollable = true;
+      }
     }
-    const fitScale = bw / nw;
-    if (fitScale + 1e-6 >= minScale) {
-      return { mode: 'fit', scale: fitScale, layoutWidth: bw, scrollable: false };
+    // A tall figure (a sequence with a stack of messages) is compressed to
+    // the pane. Width fitting already applied; this only shrinks further.
+    if (nh > 1 && mh > 1 && nh * scale > mh + 1) {
+      const next = Math.max(mh / nh, Math.min(scale, pageMin));
+      if (next + 1e-9 < scale) {
+        scale = next;
+        layoutWidth = nw * scale;
+        const fitsWidth = !bw || layoutWidth <= bw + 1;
+        mode = fitsWidth ? 'fit' : 'scroll';
+        scrollable = !fitsWidth;
+      }
     }
-    return { mode: 'scroll', scale: minScale, layoutWidth: nw * minScale, scrollable: true };
+    return { mode, scale, layoutWidth, layoutHeight: nh ? nh * scale : 0, scrollable };
   }
 
   /** The inner scroller of a wide wrap, or the wrap itself if it has none. */
@@ -537,5 +564,5 @@
     layoutTables(page);
   }
 
-  window.OnyxTypeset = { apply, smarten, tie, smallCapsRanges, language, NUM, DATE, isCompact, layoutTables, sizeWideTables, updateScrollCue, mermaidFit, bleedSide, bleedRoom, applyBleed, clearBleed, scrollRoot, ensureScroll, unwrapScroll, MERMAID_FONT_PX, MERMAID_MIN_LABEL_PX };
+  window.OnyxTypeset = { apply, smarten, tie, smallCapsRanges, language, NUM, DATE, isCompact, layoutTables, sizeWideTables, updateScrollCue, mermaidFit, bleedSide, bleedRoom, applyBleed, clearBleed, scrollRoot, ensureScroll, unwrapScroll, MERMAID_FONT_PX, MERMAID_MIN_LABEL_PX, MERMAID_MIN_PAGE_LABEL_PX };
 })();

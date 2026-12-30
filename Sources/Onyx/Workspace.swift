@@ -1,10 +1,11 @@
 import AppKit
+import WebKit
 import SwiftUI
 import Observation
 import OnyxCore
 
 enum ViewMode: String { case read, edit }
-enum Overlay: Equatable { case none, switcher, palette, graph, moveTo, syncLog, headings, merge, extract, versionHistory, findReplace }
+enum Overlay: Equatable { case none, switcher, newTab, palette, graph, moveTo, syncLog, headings, merge, extract, versionHistory, findReplace, criticReview }
 enum SidebarTab: String, CaseIterable, Identifiable {
     case files, search, recent, bookmarks, tags, links, git
     var id: String { rawValue }
@@ -58,8 +59,20 @@ enum VersionCompareMode: String, CaseIterable, Identifiable {
 final class Workspace {
     // Vault
     private(set) var root: URL?
-    private(set) var snapshot: VaultSnapshot? { didSet { snapshotGen += 1 } }
+    private(set) var snapshot: VaultSnapshot? {
+        didSet {
+            snapshotGen += 1
+            if let snap = snapshot, !isInitialSemanticLoad {
+                scheduleSemanticBuild(snapshot: snap, incremental: semanticIndex != nil, delayNs: 600_000_000)
+            }
+        }
+    }
     private(set) var snapshotGen = 0
+    private(set) var semanticIndex: SemanticIndex?
+    private(set) var semanticGen = 0
+    private(set) var isBuildingSemanticIndex = false
+    @ObservationIgnored private var semanticTask: Task<Void, Never>?
+    @ObservationIgnored private var isInitialSemanticLoad = false
     let graphStore = GraphStore()
     private(set) var isIndexing = false
     private(set) var indexMillis = 0
@@ -128,6 +141,7 @@ final class Workspace {
     // the others keep their own path, text and mode until focused (swap model).
     var panes: [Pane] = []
     var focusedPane = 0
+    var closedTabs = ClosedTabStack()
     var splitAxis: SplitAxis = .vertical
     var paneFrames: [UUID: CGRect] = [:]   // window coords, top-left origin
     /// Relative sizes along the split axis, one per pane, summing to 1. Session-only
@@ -171,7 +185,12 @@ final class Workspace {
     var outlineLock = false
     var editorJumpFromOutline = false
     var overlay: Overlay = .none { didSet { if overlay != oldValue { overlayChanged(from: oldValue) } } }
+    enum SearchMode: String, CaseIterable {
+        case text = "Text"
+        case meaning = "Meaning"
+    }
     var searchQuery = ""
+    var searchMode: SearchMode = .text
     var focusSearch = 0
     var graphAtlas = false {
         didSet {   // atlas ⇄ focus inside the graph updates its history entry rather than adding one
@@ -245,7 +264,9 @@ final class Workspace {
         currentPath = nil
         text = ""; lastSaved = ""
         history = []; historyIndex = -1
-        panes = []; focusedPane = 0; paneRatios = []; paneFrames = [:]; paneTop = [:]
+        panes = []; focusedPane = 0; paneRatios = []; paneFrames = [:]; paneTop = [:]; closedTabs.clear()
+        semanticTask?.cancel(); semanticTask = nil
+        semanticIndex = nil; isBuildingSemanticIndex = false
         snapshot = nil
         syncLog = nil
         if let r = root, UserDefaults.standard.string(forKey: "onyx.vault") == r.path { UserDefaults.standard.removeObject(forKey: "onyx.vault") }
@@ -257,11 +278,13 @@ final class Workspace {
         if root != nil, root != next {
             persistSplitLayout()
             speech.stop()
+            semanticTask?.cancel(); semanticTask = nil
+            semanticIndex = nil; isBuildingSemanticIndex = false
             currentPath = nil
             text = ""; lastSaved = ""
             history = []; historyIndex = -1
         }
-        panes = []; focusedPane = 0; paneRatios = []; paneFrames = [:]; paneTop = [:]
+        panes = []; focusedPane = 0; paneRatios = []; paneFrames = [:]; paneTop = [:]; closedTabs.clear()
         root = next
         git?.stop()
         git = GitSync.detect(root!)
@@ -288,9 +311,12 @@ final class Workspace {
             let snap = VaultSnapshot.scan(root: root, ignore: ignore)
             let ms = Int(Date().timeIntervalSince(t0) * 1000)
             await MainActor.run {
+                self.isInitialSemanticLoad = true
                 self.snapshot = snap
+                self.isInitialSemanticLoad = false
                 self.indexMillis = ms
                 self.isIndexing = false
+                self.scheduleSemanticBuild(snapshot: snap, incremental: false, delayNs: 0)
                 if let n = initialNote { self.openNote(n) }
                 else if self.daily.autorun {   // Daily notes "Open daily note on startup"
                     if restoreSplits { _ = self.restoreSplitLayout() }
@@ -477,17 +503,23 @@ final class Workspace {
         openNote(path)
     }
 
-    func openLink(_ target: String, from source: String? = nil) {
+    func openLink(_ target: String, from source: String? = nil, inNewTab: Bool = false, background: Bool = false, sourcePane: UUID? = nil) {
         if let url = URL(string: target), OnyxURI.parse(url) != nil {
             OnyxURIHandler.shared.receive(url)
             return
         }
         guard let snap = snapshot else { return }
         let link = NoteParser.makeLink(inner: target, embed: false, range: NSRange())
-        if let p = snap.resolve(link.target, from: source ?? currentPath) {
-            openNote(p, heading: link.heading)
+        let origin = source ?? sourcePane.flatMap { id in panes.first(where: { $0.id == id })?.path } ?? currentPath
+        if let p = snap.resolve(link.target, from: origin) {
+            if inNewTab && background { openNoteInBackgroundTab(p, heading: link.heading, sourcePane: sourcePane) }
+            else if inNewTab { openNoteInNewTab(p, heading: link.heading) }
+            else { openNote(p, heading: link.heading) }
         } else if !link.target.isEmpty {
-            createNote(named: link.target, folder: newNoteFolder(contextual: ""))   // like Obsidian: clicking an unresolved link creates it
+            if inNewTab && background && currentPath != nil {
+                _ = createNote(named: link.target, folder: newNoteFolder(contextual: ""), backgroundTab: true, sourcePane: sourcePane)
+            } else if inNewTab { createNoteInNewTab(named: link.target) }
+            else { createNote(named: link.target, folder: newNoteFolder(contextual: "")) }   // like Obsidian: clicking an unresolved link creates it
         }
     }
 
@@ -534,8 +566,15 @@ final class Workspace {
         if let heading, let note = snap.notes[path], let idx = note.summary.headings.firstIndex(where: { $0.text.lowercased() == heading.lowercased() }) {
             readerJump = idx; editorJump = note.summary.headings[idx].line
         }
+        if panes.indices.contains(focusedPane), !panes[focusedPane].isGraph {
+            panes[focusedPane].path = path
+            panes[focusedPane].text = content
+            panes[focusedPane].mode = mode
+            panes[focusedPane].history = history
+            panes[focusedPane].historyIndex = historyIndex
+        }
         if overlay != .none { navigating = true; overlay = .none; navigating = false }
-        if isSplit { persistSplitLayout() }
+        if isSplit || hasMultipleTabs { persistSplitLayout() }
     }
 
     // MARK: [[ suggestions (editor)
@@ -724,7 +763,7 @@ final class Workspace {
     // MARK: Creating
 
     @discardableResult
-    func createNote(named rawName: String, folder: String) -> String? {
+    func createNote(named rawName: String, folder: String, backgroundTab: Bool = false, sourcePane: UUID? = nil) -> String? {
         var name = rawName.trimmingCharacters(in: .whitespaces)
         if name.isEmpty { name = "Untitled" }
         name = name.replacingOccurrences(of: ":", with: "-")
@@ -737,6 +776,10 @@ final class Workspace {
         }
         let title = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         guard write("# \(title)\n\n", to: path, create: true) else { return nil }
+        if backgroundTab {
+            openNoteInBackgroundTab(path, sourcePane: sourcePane)
+            return path
+        }
         openNote(path)
         mode = .edit
         return path
@@ -829,6 +872,7 @@ final class Workspace {
     var dropTarget: String? = nil
     var dropForbidden = false
     @ObservationIgnored private var dropExpandTask: Task<Void, Never>?
+    @ObservationIgnored private var dropExitGeneration = 0
 
 
     /// True if this path is selected, or it's the folder note of a selected folder
@@ -972,24 +1016,48 @@ final class Workspace {
             h = out
             idx = out.isEmpty ? -1 : min(max(newIdx, 0), out.count - 1)
         }
-        // unfocused panes
-        if isSplit {
-            for i in panes.indices.reversed() where i != focusedPane {
-                var h = panes[i].history, hi = panes[i].historyIndex
-                purge(&h, &hi)
-                panes[i].history = h; panes[i].historyIndex = hi
-                guard let p = panes[i].path, gone(p) else { continue }
-                if panes[i].history.indices.contains(panes[i].historyIndex), case .note(let np) = panes[i].history[panes[i].historyIndex].place,
-                   let n = snapshot?.notes[np] {
-                    panes[i].path = np; panes[i].text = n.content
-                } else {
-                    panes.remove(at: i)
-                    if i < focusedPane { focusedPane -= 1 }
+        closedTabs.removeAll(where: gone)
+        if !panes.isEmpty {
+            captureFocused()
+            for i in panes.indices.reversed() where !panes[i].isGraph {
+                for ti in panes[i].tabs.indices {
+                    var h = panes[i].tabs[ti].history, hi = panes[i].tabs[ti].historyIndex
+                    purge(&h, &hi)
+                    panes[i].tabs[ti].history = h
+                    panes[i].tabs[ti].historyIndex = hi
+                }
+                for ti in panes[i].tabs.indices.reversed() {
+                    guard let p = panes[i].tabs[ti].path, gone(p) else { continue }
+                    if panes[i].tabs.count > 1, let res = TabStrip.close(in: panes[i].tabs, activeIndex: panes[i].activeTabIndex, at: ti) {
+                        panes[i].tabs = res.tabs
+                        panes[i].activeTabIndex = res.activeIndex
+                    } else if i != focusedPane {
+                        if panes[i].history.indices.contains(panes[i].historyIndex),
+                           case .note(let np) = panes[i].history[panes[i].historyIndex].place,
+                           let n = snapshot?.notes[np] {
+                            panes[i].path = np; panes[i].text = n.content
+                        } else {
+                            paneRatios = PaneRatios.removing(paneRatios, at: i)
+                            panes.remove(at: i)
+                            if i < focusedPane { focusedPane -= 1 }
+                        }
+                    }
                 }
             }
-            if panes.count <= 1 { panes = []; focusedPane = 0 }
+            if panes.indices.contains(focusedPane) {
+                let active = panes[focusedPane]
+                history = active.history
+                historyIndex = active.historyIndex
+                if let activePath = active.path, !gone(activePath), activePath != currentPath {
+                    openNote(activePath, recordHistory: false)
+                    mode = active.mode
+                    liveTop = active.activeTab?.top ?? 0
+                    scrollRequest = ScrollRequest(line: liveTop, id: (scrollRequest?.id ?? 0) + 1)
+                }
+            }
+            collapseSingleTabPaneIfNeeded()
         }
-        // the focused pane
+        // the focused pane (if its last tab was the deleted note)
         purge(&history, &historyIndex)
         if let c = currentPath, gone(c) {
             speech.stop()
@@ -999,6 +1067,7 @@ final class Workspace {
                 if history.indices.contains(historyIndex), case .note = history[historyIndex].place { go(0) } else { openHome() }
             }
         }
+        persistSplitLayout()
         if let afterward { afterward(); return }
         let shown = name.hasSuffix(".md") ? String(name.dropLast(3)) : name
         toast = "Moved “\(shown)” to the Trash"
@@ -1156,20 +1225,25 @@ final class Workspace {
     @discardableResult
     func treeDragHover(on path: String, isFolder: Bool) -> Bool {
         guard !draggingPaths.isEmpty else { return false }
+        dropExitGeneration += 1
         let dest = TreeMove.destination(droppingOn: path, targetIsFolder: isFolder)
         switch treeMoveVerdict(toFolder: dest) {
         case .refuse, .collision:
-            dropForbidden = true
+            if !dropForbidden { dropForbidden = true }
             setDropTarget(dest, expand: false)
             return false
         case .none, .move:
-            dropForbidden = false
+            if dropForbidden { dropForbidden = false }
             setDropTarget(dest, expand: true)
             return true
         }
     }
 
     func performTreeDrop(on path: String, isFolder: Bool) {
+        defer { endTreeDrag() }
+        guard !draggingPaths.isEmpty else { return }
+        guard SidebarDrag.dropCommandHeld else { return }
+        if SidebarDrag.isActive && !SidebarDrag.accepts(self) { return }
         let dest = TreeMove.destination(droppingOn: path, targetIsFolder: isFolder)
         switch treeMoveVerdict(toFolder: dest) {
         case .none:
@@ -1179,15 +1253,36 @@ final class Workspace {
         case .move(let sources):
             move(sources, toFolder: dest)
         }
-        endTreeDrag()
+    }
+
+    func clearTreeDropTarget() {
+        dropExitGeneration += 1
+        dropExpandTask?.cancel()
+        dropExpandTask = nil
+        if dropTarget != nil { dropTarget = nil }
+        if dropForbidden { dropForbidden = false }
+    }
+
+    /// Clear a highlight when the pointer leaves a row. Deferring one turn lets
+    /// the next row in the same folder take over without flickering or restarting
+    /// the folder's expansion timer.
+    func clearTreeDropTarget(leaving path: String, isFolder: Bool) {
+        let dest = TreeMove.destination(droppingOn: path, targetIsFolder: isFolder)
+        dropExitGeneration += 1
+        let generation = dropExitGeneration
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.dropExitGeneration == generation, self.dropTarget == dest else { return }
+            self.clearTreeDropTarget()
+        }
     }
 
     func endTreeDrag() {
+        dropExitGeneration += 1
         dropExpandTask?.cancel()
         dropExpandTask = nil
-        draggingPaths = []
-        dropTarget = nil
-        dropForbidden = false
+        if !draggingPaths.isEmpty { draggingPaths = [] }
+        if dropTarget != nil { dropTarget = nil }
+        if dropForbidden { dropForbidden = false }
         TreeClickCatcher.Catcher.moving = false
     }
 
@@ -1206,7 +1301,11 @@ final class Workspace {
 
     private func setDropTarget(_ folder: String?, expand: Bool) {
         let changed = dropTarget != folder
-        dropTarget = folder
+        if changed {
+            dropExpandTask?.cancel()
+            dropExpandTask = nil
+            dropTarget = folder
+        }
         guard expand, changed, let f = folder, !f.isEmpty, !expanded.contains(f) else { return }
         dropExpandTask?.cancel()
         dropExpandTask = Task { @MainActor in
@@ -1270,7 +1369,13 @@ final class Workspace {
                 guard write(e.text, to: e.path, create: false) else { continue }
                 snap.update(path: e.path, content: e.text); edited.append(e.path)
                 if e.path == currentPath { suppressTextChange = true; self.text = e.text; lastSaved = e.text; suppressTextChange = false; renderToken += 1 }
-                for i in panes.indices where i != focusedPane && panes[i].path == e.path { panes[i].text = e.text }   // other split panes stay in sync
+                for i in panes.indices {
+                    for ti in panes[i].tabs.indices where panes[i].tabs[ti].path == e.path {
+                        if !(i == focusedPane && ti == panes[i].activeTabIndex) {
+                            panes[i].tabs[ti].text = e.text
+                        }
+                    }
+                }
             }
         }
         do {
@@ -1296,9 +1401,13 @@ final class Workspace {
         if let c = currentPath { currentPath = remap(c) }
         history = remapHistory(history)
         for i in panes.indices {
-            panes[i].history = remapHistory(panes[i].history)
-            if let p = panes[i].path { panes[i].path = remap(p) }
+            for ti in panes[i].tabs.indices {
+                panes[i].tabs[ti].history = remapHistory(panes[i].tabs[ti].history)
+                if let p = panes[i].tabs[ti].path { panes[i].tabs[ti].path = remap(p) }
+            }
         }
+        closedTabs.remapPaths(remap)
+        if isSplit || hasMultipleTabs { persistSplitLayout() }
         recent = recent.map(remap); UserDefaults.standard.set(recent, forKey: key("recent"))
         if treeOrder.overrides.keys.contains(where: { $0 == from || $0.hasPrefix(from + "/") }) {   // per-folder sort follows the folder
             var o = treeOrder.overrides
@@ -1493,12 +1602,45 @@ final class Workspace {
         flushSave()
     }
 
+    /// Accept or reject a CriticMarkup span in the open note. One undoable edit.
+    func resolveCritic(raw: String, occurrence: Int, accept: Bool) {
+        guard !isCanvas, !isBase, !isFile, let path = currentPath else { return }
+        guard let span = CriticMarkup.span(in: text, raw: raw, occurrence: occurrence) else { renderToken += 1; return }
+        let edit = CriticMarkup.resolve(text, span: span, accept: accept)
+        let new = edit.applied(to: text)
+        guard new != text else { return }
+        _ = applyNoteText(new, to: path, action: accept ? "Accept Change" : "Reject Change")
+    }
+
+    /// Open (or close) the CriticMarkup review overlay for the current note.
+    func toggleCriticReview() {
+        if overlay == .criticReview {
+            show(.none)
+            return
+        }
+        guard currentPath?.lowercased().hasSuffix(".md") == true, !isCanvas, !isBase, !isFile else {
+            toast = "Open a Markdown note to review CriticMarkup."
+            return
+        }
+        withAnimation(Motion.overlay) { overlay = .criticReview }
+    }
+
+    /// Scroll the open editor/reader to a CriticMarkup span.
+    func revealCritic(_ span: CriticSpan) {
+        let line = CriticMarkup.lineIndex(of: span.range.location, in: text)
+        editorJump = line
+        scrollRequest = ScrollRequest(line: Double(line), id: (scrollRequest?.id ?? 0) + 1)
+    }
+
     /// Write `new` to a vault note. If that note is open in the editor, the change goes
-    /// through the text view so ⌘Z can undo it; unfocused split panes stay in sync.
+    /// through the text view so ⌘Z can undo it; from the reader (or any time the editor
+    /// is not live), the window undo manager gets the step so ⌘Z still works.
     @discardableResult
     func applyNoteText(_ new: String, to path: String, action: String) -> Bool {
         if path == currentPath {
-            if let tv = liveEditor, tv.string == text, tv.isEditable {
+            let old = text
+            guard new != old else { return false }
+            if let tv = liveEditor, tv.string == old, tv.isEditable {
                 let r = NSRange(location: 0, length: (tv.string as NSString).length)
                 if tv.shouldChangeText(in: r, replacementString: new) {
                     tv.breakUndoCoalescing()
@@ -1506,16 +1648,50 @@ final class Workspace {
                     tv.didChangeText()
                     tv.undoManager?.setActionName(action)
                     tv.breakUndoCoalescing()
+                    text = new
+                    flushSave()
+                    for i in panes.indices where panes[i].path == path { panes[i].text = new }
+                    return true
                 }
             }
             text = new
             flushSave()
+            for i in panes.indices where panes[i].path == path { panes[i].text = new }
+            registerNoteTextUndo(from: old, to: new, path: path, action: action)
             return true
         }
+        let old = noteText(for: path)
         for i in panes.indices where panes[i].path == path { panes[i].text = new }
         guard write(new, to: path, create: false) else { return false }
         snapshot?.update(path: path, content: new)
         renderToken += 1
+        if let old, old != new {
+            registerNoteTextUndo(from: old, to: new, path: path, action: action)
+        }
+        return true
+    }
+
+    /// Undo stack for note rewrites made outside the live editor (reader Accept/Reject, Link mention, …).
+    @ObservationIgnored let noteEditUndo = UndoManager()
+
+    private func registerNoteTextUndo(from old: String, to _: String, path: String, action: String) {
+        noteEditUndo.registerUndo(withTarget: self) { target in
+            _ = target.applyNoteText(old, to: path, action: action)
+        }
+        noteEditUndo.setActionName(action)
+    }
+
+    /// ⌘Z / ⇧⌘Z while reading (or reviewing CriticMarkup): the editor is not live, so its undo stack is gone.
+    @discardableResult
+    func undoNoteEdit(redo: Bool = false) -> Bool {
+        let um = noteEditUndo
+        if redo {
+            guard um.canRedo else { return false }
+            um.redo()
+            return true
+        }
+        guard um.canUndo else { return false }
+        um.undo()
         return true
     }
 
@@ -1644,6 +1820,39 @@ final class Workspace {
 
     func reindex() { if let root { let cur = currentPath; open(vault: root, initialNote: cur) } }
 
+    func openSemanticSearch() {
+        searchMode = .meaning
+        sidebarTab = .search
+        if !sidebarVisible { toggleSidebar() }
+        focusSearch += 1
+    }
+
+    private func scheduleSemanticBuild(snapshot snap: VaultSnapshot, incremental: Bool, delayNs: UInt64) {
+        semanticTask?.cancel()
+        guard let vaultRoot = root else { return }
+        let existing = incremental ? semanticIndex : nil
+        let cacheURL = SemanticIndex.cacheURL(for: vaultRoot)
+        if existing == nil { isBuildingSemanticIndex = true }
+        semanticTask = Task { [weak self] in
+            if delayNs > 0 { try? await Task.sleep(nanoseconds: delayNs) }
+            if Task.isCancelled { return }
+            let built: SemanticIndex = await Task.detached(priority: .utility) {
+                if let existing {
+                    return existing.updating(snapshot: snap, cacheURL: cacheURL)
+                } else {
+                    return SemanticIndex.build(snapshot: snap, cacheURL: cacheURL)
+                }
+            }.value
+            if Task.isCancelled { return }
+            await MainActor.run {
+                guard let self, self.root == vaultRoot else { return }
+                self.semanticIndex = built
+                self.semanticGen += 1
+                self.isBuildingSemanticIndex = false
+            }
+        }
+    }
+
     // MARK: Chrome
 
     func toggleSidebar(_ tab: SidebarTab? = nil) {
@@ -1752,6 +1961,9 @@ final class Workspace {
             return dismissTop()
         case .dismissUnpinnedInspector, .dismissUnpinnedSidebar, .dismissInspector, .leaveFocusMode:
             return dismissTop()
+        case .closeVaultSearch:
+            closeVaultSearch(window: MainWindow.current ?? eventWindow)
+            return true
         case .cancelInlineRename:
             cancelInlineRename()
             return true
@@ -1782,6 +1994,7 @@ final class Workspace {
             treeSelectionConsumes: sidebarVisible && treeSelection.isMulti,
             unpinnedInspector: inspectorVisible && !inspectorPinned,
             unpinnedSidebar: sidebarVisible && !sidebarPinned,
+            vaultSearchVisible: root != nil && sidebarVisible && sidebarTab == .search && !focusMode,
             inspectorVisible: inspectorVisible,
             focusMode: focusMode,
             editorFocused: tv != nil,
@@ -1798,6 +2011,57 @@ final class Workspace {
         if let w = eventWindow, w !== MainWindow.current { return true }
         if MainWindow.current?.attachedSheet != nil { return true }
         return false
+    }
+
+    /// Esc closes vault search even though the sidebar is docked, independent of which
+    /// control has focus. Keep the query so reopening search shows the same results.
+    private func closeVaultSearch(window: NSWindow?) {
+        withAnimation(Motion.layout) { sidebarVisible = false }
+        UserDefaults.standard.set(false, forKey: "onyx.sidebarOpen")
+        guard let w = window else { return }
+        returnFocusToNote(in: w)
+        let path = currentPath
+        let noteMode = mode
+        let searchToken = focusSearch
+        // Let SwiftUI remove the search field without leaving its field editor focused.
+        DispatchQueue.main.async { [weak self, weak w] in
+            guard let self, let w, self.root != nil, self.currentPath == path, self.mode == noteMode,
+                  self.focusSearch == searchToken, !self.sidebarVisible,
+                  self.overlay == .none, !self.finder.visible, self.renamingPath == nil,
+                  w.attachedSheet == nil else { return }
+            if let key = NSApp.keyWindow, key !== w { return }
+            self.returnFocusToNote(in: w)
+        }
+    }
+
+    private func returnFocusToNote(in w: NSWindow) {
+        var target: NSView?
+        if currentPath != nil, !isCanvas, !isBase, !isFile {
+            if mode == .edit, let tv = liveEditor, tv.window === w {
+                target = tv
+            } else if mode == .read, let web = liveReader?.webView, web.window === w {
+                target = web
+            } else {
+                // A split pane may not have updated the live references yet.
+                var stack: [NSView] = w.contentView.map { [$0] } ?? []
+                while let v = stack.popLast() {
+                    if !v.isHiddenOrHasHiddenAncestor {
+                        if mode == .edit, let tv = v as? OnyxTextView, tv.isEditable { target = tv; break }
+                        if mode == .read, let web = v as? WKWebView { target = web; break }
+                    }
+                    stack.append(contentsOf: v.subviews)
+                }
+            }
+        }
+        if let target {
+            if w.firstResponder !== target {
+                // Keep a focused descendant of the reader (WebKit internals) as it is.
+                if let v = w.firstResponder as? NSView, v.isDescendant(of: target) { return }
+                w.makeFirstResponder(target)
+            }
+        } else if RootView.isTextInput(w.firstResponder) {
+            w.makeFirstResponder(nil)
+        }
     }
 
     /// Esc: peel back one floating layer (overlays, then summoned panels).
@@ -1984,7 +2248,7 @@ final class Workspace {
         if !bookmarksExpanded { setBookmarksExpanded(true) }
     }
 
-    func openBookmark(_ item: BookmarkItem, inNewPane: Bool = false) {
+    func openBookmark(_ item: BookmarkItem, inNewPane: Bool = false, inNewTab: Bool = false) {
         if inNewPane, item.type == "file" || item.type == "folder" {
             split(.vertical)
         }
@@ -1992,13 +2256,13 @@ final class Workspace {
         case "file":
             guard let path = item.path else { return }
             if let heading = BookmarkSubpath.headingName(item.subpath) {
-                openNote(path, heading: heading)
+                if inNewTab { openNoteInNewTab(path, heading: heading) } else { openNote(path, heading: heading) }
             } else if let line = item.subpath.flatMap({ sub in
                 snapshot?.notes[path].map { BookmarkSubpath.line(subpath: sub, text: $0.content, headings: $0.summary.headings) } ?? nil
             }) {
-                openNote(path, line: line + 1)
+                if inNewTab { openNoteInNewTab(path, line: line + 1) } else { openNote(path, line: line + 1) }
             } else {
-                openNote(path)
+                if inNewTab { openNoteInNewTab(path) } else { openNote(path) }
             }
         case "folder":
             guard let path = item.path else { return }
@@ -2142,15 +2406,75 @@ func chromeLog(_ s: String) {
 }
 
 
-struct Pane: Identifiable, Equatable {
+struct NoteTab: Identifiable, Equatable {
     let id: UUID
     var path: String?
     var text: String
     var mode: ViewMode
     var history: [NavEntry] = []
     var historyIndex = -1
+    var top: Double = 0
+    var isGraph = false
+
+    init(id: UUID = UUID(), path: String?, text: String, mode: ViewMode = .read, history: [NavEntry] = [], historyIndex: Int = -1, top: Double = 0, isGraph: Bool = false) {
+        self.id = id
+        self.path = path
+        self.text = text
+        self.mode = mode
+        self.history = history
+        self.historyIndex = historyIndex
+        self.top = top
+        self.isGraph = isGraph
+    }
+}
+
+struct Pane: Identifiable, Equatable {
+    let id: UUID
+    var tabs: [NoteTab]
+    var activeTabIndex: Int
     /// A docked graph: lives beside notes and stays open; never takes the editor's focus.
     var isGraph = false
+
+    var activeTab: NoteTab? {
+        tabs.indices.contains(activeTabIndex) ? tabs[activeTabIndex] : tabs.first
+    }
+    var activeTabID: UUID? { activeTab?.id }
+
+    var path: String? {
+        get { activeTab?.path }
+        set { if tabs.indices.contains(activeTabIndex) { tabs[activeTabIndex].path = newValue } }
+    }
+    var text: String {
+        get { activeTab?.text ?? "" }
+        set { if tabs.indices.contains(activeTabIndex) { tabs[activeTabIndex].text = newValue } }
+    }
+    var mode: ViewMode {
+        get { activeTab?.mode ?? .read }
+        set { if tabs.indices.contains(activeTabIndex) { tabs[activeTabIndex].mode = newValue } }
+    }
+    var history: [NavEntry] {
+        get { activeTab?.history ?? [] }
+        set { if tabs.indices.contains(activeTabIndex) { tabs[activeTabIndex].history = newValue } }
+    }
+    var historyIndex: Int {
+        get { activeTab?.historyIndex ?? -1 }
+        set { if tabs.indices.contains(activeTabIndex) { tabs[activeTabIndex].historyIndex = newValue } }
+    }
+
+    init(id: UUID = UUID(), path: String?, text: String, mode: ViewMode, history: [NavEntry] = [], historyIndex: Int = -1, top: Double = 0, isGraph: Bool = false) {
+        self.id = id
+        self.isGraph = isGraph
+        self.tabs = [NoteTab(id: UUID(), path: path, text: text, mode: mode, history: history, historyIndex: historyIndex, top: top, isGraph: isGraph)]
+        self.activeTabIndex = 0
+    }
+
+    init(id: UUID = UUID(), tabs: [NoteTab], activeTabIndex: Int = 0, isGraph: Bool = false) {
+        self.id = id
+        self.isGraph = isGraph
+        let safeTabs = tabs.isEmpty ? [NoteTab(id: UUID(), path: nil, text: "", mode: .read, isGraph: isGraph)] : tabs
+        self.tabs = safeTabs
+        self.activeTabIndex = min(max(activeTabIndex, 0), safeTabs.count - 1)
+    }
 }
 
 /// One stop in back/forward: a note (with where you were in it and how you were viewing it)
@@ -2169,16 +2493,375 @@ enum SplitAxis { case vertical, horizontal }
 
 extension Workspace {
     var isSplit: Bool { panes.count > 1 }
+    var hasMultipleTabs: Bool { panes.contains { $0.tabs.count > 1 } }
+    var focusedTabCount: Int {
+        if panes.indices.contains(focusedPane) { return panes[focusedPane].tabs.count }
+        return currentPath != nil ? 1 : 0
+    }
+    var focusedHasMultipleTabs: Bool { TabStrip.shouldShowTabBar(tabCount: focusedTabCount) }
+    /// True when any pane touching the top titlebar currently displays a tab strip.
+    var hasTopTabStrip: Bool {
+        guard !focusMode else { return false }
+        if !isSplit { return focusedHasMultipleTabs }
+        if splitAxis == .horizontal {
+            return panes.first.map { TabStrip.shouldShowTabBar(tabCount: $0.tabs.count) } ?? false
+        }
+        return panes.contains { TabStrip.shouldShowTabBar(tabCount: $0.tabs.count) }
+    }
+
+    func ensurePrimaryPane() {
+        if panes.isEmpty {
+            let p = Pane(id: UUID(), path: currentPath, text: text, mode: mode, history: history, historyIndex: historyIndex, top: liveTop)
+            panes = [p]
+            focusedPane = 0
+            paneRatios = [1]
+            paneTop[p.id] = liveTop
+        }
+    }
+
+    func collapseSingleTabPaneIfNeeded() {
+        if panes.count == 1, panes[0].tabs.count <= 1, !panes[0].isGraph {
+            panes = []
+            focusedPane = 0
+            paneRatios = []
+        }
+    }
 
     private func captureFocused() {
-        guard panes.indices.contains(focusedPane) else { return }
+        guard panes.indices.contains(focusedPane), !panes[focusedPane].isGraph else { return }
         panes[focusedPane].path = currentPath
         panes[focusedPane].text = text
         panes[focusedPane].mode = mode
         saveHistoryPlace()
         panes[focusedPane].history = history
         panes[focusedPane].historyIndex = historyIndex
+        if panes[focusedPane].tabs.indices.contains(panes[focusedPane].activeTabIndex) {
+            panes[focusedPane].tabs[panes[focusedPane].activeTabIndex].top = liveTop
+        }
         paneTop[panes[focusedPane].id] = liveTop
+    }
+
+    private func activateFocusedTab() {
+        guard panes.indices.contains(focusedPane) else { return }
+        let p = panes[focusedPane]
+        let savedTop = p.activeTab?.top ?? paneTop[p.id] ?? 0
+        history = p.history
+        historyIndex = p.historyIndex
+        if let path = p.path, path != currentPath {
+            openNote(path, recordHistory: false)
+        } else if let path = p.path {
+            renderToken += 1
+            if panes.indices.contains(focusedPane) { panes[focusedPane].path = path }
+        }
+        mode = p.mode
+        liveTop = savedTop
+        paneTop[p.id] = savedTop
+        scrollRequest = ScrollRequest(line: savedTop, id: (scrollRequest?.id ?? 0) + 1)
+        syncOutlineTop()
+    }
+
+    // MARK: Per-pane tabs
+
+    func newTab(inPane paneIndex: Int? = nil) {
+        if let pi = paneIndex, isSplit, panes.indices.contains(pi), pi != focusedPane, !panes[pi].isGraph {
+            focusPane(pi)
+        }
+        show(.newTab)
+    }
+
+    func openNoteInNewTab(_ path: String, heading: String? = nil, line: Int? = nil, paneIndex: Int? = nil) {
+        flushSave()
+        if let pi = paneIndex, isSplit, panes.indices.contains(pi), pi != focusedPane, !panes[pi].isGraph {
+            focusPane(pi)
+        }
+        if currentPath == nil {
+            if let line { openNote(path, line: line) }
+            else { openNote(path, heading: heading) }
+            return
+        }
+        ensurePrimaryPane()
+        captureFocused()
+        let content = contentForPane(path)
+        let fresh = NoteTab(
+            id: UUID(),
+            path: path,
+            text: content,
+            mode: .read,
+            history: [NavEntry(place: .note(path), mode: .read)],
+            historyIndex: 0,
+            top: 0
+        )
+        let result = TabStrip.open(fresh, in: panes[focusedPane].tabs, activeIndex: panes[focusedPane].activeTabIndex)
+        panes[focusedPane].tabs = result.tabs
+        panes[focusedPane].activeTabIndex = result.activeIndex
+        history = fresh.history
+        historyIndex = 0
+        mode = .read
+        liveTop = 0
+        if let line {
+            openNote(path, line: line)
+        } else {
+            openNote(path, heading: heading, recordHistory: false)
+        }
+        panes[focusedPane].history = history
+        panes[focusedPane].historyIndex = historyIndex
+        syncOutlineTop()
+        persistSplitLayout()
+    }
+
+    /// Add a tab beside the active one while leaving the live note, scroll position, and focus alone.
+    func openNoteInBackgroundTab(_ path: String, heading: String? = nil, line: Int? = nil, sourcePane: UUID? = nil) {
+        guard let snap = snapshot else { return }
+        let exists = snap.notes[path] != nil
+            || (path.isCanvasPath && snap.canvases[path] != nil)
+            || (path.isBasePath && snap.bases[path] != nil)
+            || (path.opensInFileView && root.map { snap.attachments[path] != nil || FileManager.default.fileExists(atPath: $0.appendingPathComponent(path).path) } == true)
+        guard exists else { return }
+        if currentPath == nil {
+            if let line { openNote(path, line: line) }
+            else { openNote(path, heading: heading) }
+            return
+        }
+        ensurePrimaryPane()
+        let pi = sourcePane.flatMap { id in panes.firstIndex(where: { $0.id == id }) } ?? focusedPane
+        guard panes.indices.contains(pi), !panes[pi].isGraph else { return }
+        var top = 0.0
+        if let line {
+            top = Double(max(0, line - 1))
+        } else if let heading, let note = snap.notes[path],
+                  let h = note.summary.headings.first(where: { $0.text.lowercased() == heading.lowercased() }) {
+            top = Double(h.line)
+        }
+        let content = path == currentPath ? text : contentForPane(path)
+        var tab = NoteTab(
+            id: UUID(), path: path, text: content, mode: .read,
+            history: [NavEntry(place: .note(path), top: top, mode: .read)],
+            historyIndex: 0, top: top
+        )
+        if path.opensInFileView { tab.text = "" }
+        if pi == focusedPane { captureFocused() }
+        let result = TabStrip.openInBackground(tab, in: panes[pi].tabs, activeIndex: panes[pi].activeTabIndex)
+        panes[pi].tabs = result.tabs
+        panes[pi].activeTabIndex = result.activeIndex
+        persistSplitLayout()
+    }
+
+    func createNoteInNewTab(named name: String) {
+        let folder = newNoteFolder(contextual: "")
+        flushSave()
+        if currentPath == nil {
+            createNote(named: name, folder: folder)
+            return
+        }
+        ensurePrimaryPane()
+        captureFocused()
+        let placeholder = NoteTab(id: UUID(), path: nil, text: "", mode: .edit)
+        let result = TabStrip.open(placeholder, in: panes[focusedPane].tabs, activeIndex: panes[focusedPane].activeTabIndex)
+        panes[focusedPane].tabs = result.tabs
+        panes[focusedPane].activeTabIndex = result.activeIndex
+        history = []
+        historyIndex = -1
+        createNote(named: name, folder: folder)
+        if let p = currentPath {
+            panes[focusedPane].path = p
+            panes[focusedPane].text = text
+            panes[focusedPane].mode = mode
+            panes[focusedPane].history = history
+            panes[focusedPane].historyIndex = historyIndex
+        } else {
+            if let closed = TabStrip.close(in: panes[focusedPane].tabs, activeIndex: panes[focusedPane].activeTabIndex, at: panes[focusedPane].activeTabIndex) {
+                panes[focusedPane].tabs = closed.tabs
+                panes[focusedPane].activeTabIndex = closed.activeIndex
+            }
+            collapseSingleTabPaneIfNeeded()
+        }
+        persistSplitLayout()
+    }
+
+    func selectTab(at tabIndex: Int, inPane paneIndex: Int? = nil) {
+        let targetPane = paneIndex ?? focusedPane
+        guard panes.indices.contains(targetPane), !panes[targetPane].isGraph else { return }
+        guard panes[targetPane].tabs.indices.contains(tabIndex) else { return }
+        if targetPane != focusedPane {
+            flushSave()
+            captureFocused()
+            panes[targetPane].activeTabIndex = tabIndex
+            focusedPane = targetPane
+            activateFocusedTab()
+            persistSplitLayout()
+            return
+        }
+        guard tabIndex != panes[focusedPane].activeTabIndex else { return }
+        flushSave()
+        captureFocused()
+        panes[focusedPane].activeTabIndex = tabIndex
+        activateFocusedTab()
+        persistSplitLayout()
+    }
+
+    func selectNextTab(_ step: Int = 1) {
+        guard panes.indices.contains(focusedPane), panes[focusedPane].tabs.count > 1 else { return }
+        let next = TabStrip.steppedIndex(current: panes[focusedPane].activeTabIndex, count: panes[focusedPane].tabs.count, step: step)
+        selectTab(at: next)
+    }
+
+    func selectTabByNumber(_ digit: Int) {
+        guard panes.indices.contains(focusedPane), panes[focusedPane].tabs.count > 1 else { return }
+        guard let idx = TabStrip.indexForNumberKey(digit, count: panes[focusedPane].tabs.count) else { return }
+        selectTab(at: idx)
+    }
+
+    @discardableResult
+    func closeTab(at tabIndex: Int? = nil, inPane paneIndex: Int? = nil) -> Bool {
+        let targetPane = paneIndex ?? focusedPane
+        guard panes.indices.contains(targetPane), !panes[targetPane].isGraph else {
+            return isSplit ? closePane() : false
+        }
+        let idx = tabIndex ?? panes[targetPane].activeTabIndex
+        guard panes[targetPane].tabs.indices.contains(idx) else { return false }
+        if panes[targetPane].tabs.count <= 1 {
+            if isSplit {
+                if targetPane == focusedPane {
+                    return closePane()
+                } else {
+                    if let p = panes[targetPane].path {
+                        closedTabs.push(ClosedTabRecord(path: p, paneIndex: targetPane, tabIndex: 0))
+                    }
+                    withAnimation(Motion.layout) {
+                        paneRatios = PaneRatios.removing(paneRatios, at: targetPane)
+                        panes.remove(at: targetPane)
+                        if focusedPane > targetPane { focusedPane -= 1 }
+                        focusedPane = min(focusedPane, max(0, panes.count - 1))
+                    }
+                    collapseSingleTabPaneIfNeeded()
+                    persistSplitLayout()
+                    return true
+                }
+            }
+            return false
+        }
+        let closingFocusedActive = (targetPane == focusedPane && idx == panes[targetPane].activeTabIndex)
+        if closingFocusedActive {
+            flushSave()
+            captureFocused()
+        }
+        guard let res = TabStrip.close(in: panes[targetPane].tabs, activeIndex: panes[targetPane].activeTabIndex, at: idx) else {
+            return false
+        }
+        if let p = res.closed.path {
+            closedTabs.push(ClosedTabRecord(path: p, paneIndex: targetPane, tabIndex: idx))
+        }
+        panes[targetPane].tabs = res.tabs
+        panes[targetPane].activeTabIndex = res.activeIndex
+        if closingFocusedActive {
+            activateFocusedTab()
+        }
+        collapseSingleTabPaneIfNeeded()
+        persistSplitLayout()
+        return true
+    }
+
+    func closeOtherTabs(keeping tabIndex: Int? = nil, inPane paneIndex: Int? = nil) {
+        let targetPane = paneIndex ?? focusedPane
+        guard panes.indices.contains(targetPane), panes[targetPane].tabs.count > 1 else { return }
+        let keep = tabIndex ?? panes[targetPane].activeTabIndex
+        guard panes[targetPane].tabs.indices.contains(keep) else { return }
+        let switchingActive = (targetPane == focusedPane && keep != panes[targetPane].activeTabIndex)
+        if targetPane == focusedPane {
+            flushSave()
+            captureFocused()
+        }
+        let res = TabStrip.closeOthers(in: panes[targetPane].tabs, keeping: keep)
+        for closed in res.closed {
+            if let p = closed.path {
+                closedTabs.push(ClosedTabRecord(path: p, paneIndex: targetPane, tabIndex: 0))
+            }
+        }
+        panes[targetPane].tabs = res.tabs
+        panes[targetPane].activeTabIndex = res.activeIndex
+        if switchingActive { activateFocusedTab() }
+        collapseSingleTabPaneIfNeeded()
+        persistSplitLayout()
+    }
+
+    func closeTabsToRight(of tabIndex: Int? = nil, inPane paneIndex: Int? = nil) {
+        let targetPane = paneIndex ?? focusedPane
+        guard panes.indices.contains(targetPane), panes[targetPane].tabs.count > 1 else { return }
+        let idx = tabIndex ?? panes[targetPane].activeTabIndex
+        guard panes[targetPane].tabs.indices.contains(idx), idx + 1 < panes[targetPane].tabs.count else { return }
+        let activeWasRight = (targetPane == focusedPane && panes[targetPane].activeTabIndex > idx)
+        if targetPane == focusedPane {
+            flushSave()
+            captureFocused()
+        }
+        let res = TabStrip.closeToRight(in: panes[targetPane].tabs, activeIndex: panes[targetPane].activeTabIndex, of: idx)
+        for closed in res.closed {
+            if let p = closed.path {
+                closedTabs.push(ClosedTabRecord(path: p, paneIndex: targetPane, tabIndex: idx + 1))
+            }
+        }
+        panes[targetPane].tabs = res.tabs
+        panes[targetPane].activeTabIndex = res.activeIndex
+        if activeWasRight { activateFocusedTab() }
+        collapseSingleTabPaneIfNeeded()
+        persistSplitLayout()
+    }
+
+    func duplicateTab(at tabIndex: Int? = nil, inPane paneIndex: Int? = nil) {
+        let targetPane = paneIndex ?? focusedPane
+        flushSave()
+        ensurePrimaryPane()
+        guard panes.indices.contains(targetPane), !panes[targetPane].isGraph else { return }
+        if targetPane == focusedPane { captureFocused() }
+        let idx = tabIndex ?? panes[targetPane].activeTabIndex
+        guard let res = TabStrip.duplicate(in: panes[targetPane].tabs, at: idx, makeCopy: { src in
+            NoteTab(id: UUID(), path: src.path, text: src.text, mode: src.mode, history: src.history, historyIndex: src.historyIndex, top: src.top, isGraph: src.isGraph)
+        }) else { return }
+        panes[targetPane].tabs = res.tabs
+        panes[targetPane].activeTabIndex = res.activeIndex
+        if targetPane == focusedPane { activateFocusedTab() }
+        persistSplitLayout()
+    }
+
+    func openTabInSplit(at tabIndex: Int? = nil, inPane paneIndex: Int? = nil) {
+        let targetPane = paneIndex ?? focusedPane
+        let path: String?
+        if panes.indices.contains(targetPane) {
+            let idx = tabIndex ?? panes[targetPane].activeTabIndex
+            path = panes[targetPane].tabs.indices.contains(idx) ? panes[targetPane].tabs[idx].path : panes[targetPane].path
+        } else {
+            path = currentPath
+        }
+        guard let path else { return }
+        split(.vertical)
+        if currentPath != path { openNote(path) }
+    }
+
+    func reopenClosedTab() {
+        let exists: (String) -> Bool = { p in
+            self.snapshot?.notes[p] != nil || self.snapshot?.canvases[p] != nil || self.snapshot?.bases[p] != nil || self.snapshot?.attachments[p] != nil
+        }
+        guard let record = closedTabs.popValid(existing: exists) else {
+            toast = "No recently closed tab"
+            return
+        }
+        openNoteInNewTab(record.path)
+    }
+
+    func reorderTab(from source: Int, to destination: Int, inPane paneIndex: Int) {
+        guard panes.indices.contains(paneIndex), !panes[paneIndex].isGraph else { return }
+        let res = TabStrip.reorder(in: panes[paneIndex].tabs, activeIndex: panes[paneIndex].activeTabIndex, from: source, to: destination)
+        panes[paneIndex].tabs = res.tabs
+        panes[paneIndex].activeTabIndex = res.activeIndex
+        persistSplitLayout()
+    }
+
+    func tabTitle(for path: String?) -> String {
+        guard let path, !path.isEmpty else { return "Untitled" }
+        if let note = snapshot?.notes[path] { return note.name }
+        let last = (path as NSString).lastPathComponent
+        if last.lowercased().hasSuffix(".md") { return String(last.dropLast(3)) }
+        return last
     }
 
     /// Scroll report from a view; `pane` is nil for the focused (live) pane.
@@ -2264,11 +2947,7 @@ extension Workspace {
         flushSave()
         captureFocused()
         focusedPane = i
-        let p = panes[i]
-        if let path = p.path, path != currentPath { openNote(path, recordHistory: false) }
-        history = p.history; historyIndex = p.historyIndex
-        liveTop = paneTop[p.id] ?? 0
-        mode = p.mode
+        activateFocusedTab()
         chromeLog("focusPane \(i) → \(currentPath ?? "-") \(mode)")
         persistSplitLayout()
     }
@@ -2307,7 +2986,7 @@ extension Workspace {
             panes.remove(at: g)
             if focusedPane > g { focusedPane -= 1 }
             focusedPane = min(focusedPane, max(0, panes.count - 1))
-            if panes.count <= 1 { panes = []; focusedPane = 0; paneRatios = [] }
+            collapseSingleTabPaneIfNeeded()
         }
         persistSplitLayout()
     }
@@ -2320,6 +2999,10 @@ extension Workspace {
         // ⌘W with one note beside a docked graph closes the graph, never the last note
         if panes.filter({ !$0.isGraph }).count == 1, graphPaneIndex != nil { closeGraphPane(); return true }
         flushSave()
+        captureFocused()
+        for tab in panes[focusedPane].tabs {
+            if let p = tab.path { closedTabs.push(ClosedTabRecord(path: p, paneIndex: focusedPane, tabIndex: 0)) }
+        }
         withAnimation(Motion.layout) {
             paneRatios = PaneRatios.removing(paneRatios, at: focusedPane)
             panes.remove(at: focusedPane)
@@ -2329,12 +3012,8 @@ extension Workspace {
                 overlay = .none
             }
         }
-        let p = panes[focusedPane]
-        if let path = p.path, path != currentPath { openNote(path, recordHistory: false) }
-        history = p.history; historyIndex = p.historyIndex
-        liveTop = paneTop[p.id] ?? liveTop
-        mode = p.mode
-        if panes.count <= 1 { panes = []; focusedPane = 0; paneRatios = [] }
+        activateFocusedTab()
+        collapseSingleTabPaneIfNeeded()
         chromeLog("closePane → panes=\(panes.count) \(currentPath ?? "-")")
         persistSplitLayout()
         return true
@@ -2373,39 +3052,48 @@ extension Workspace {
     /// No-op under screenshot/test hooks and for /tmp vaults, which share the installed app's defaults.
     func persistSplitLayout() {
         guard let path = root?.path, SessionPersistence.isEnabled(vaultPath: path) else { return }
-        if !isSplit {
+        if !isSplit && !hasMultipleTabs {
             UserDefaults.standard.removeObject(forKey: key("splitLayout"))
             return
         }
         captureFocused()
         let layout = SplitLayout(
             axis: splitAxis == .horizontal ? .horizontal : .vertical,
-            ratios: paneRatios,
-            panes: panes.map { SplitLayout.Pane(path: $0.path, isGraph: $0.isGraph) },
+            ratios: isSplit ? paneRatios : [1],
+            panes: panes.map { pane in
+                SplitLayout.Pane(
+                    tabs: pane.tabs.map { SplitLayout.Tab(path: $0.path, isGraph: $0.isGraph) },
+                    activeTab: pane.activeTabIndex
+                )
+            },
             focused: focusedPane
         )
         UserDefaults.standard.set(layout.encoded(), forKey: key("splitLayout"))
     }
 
-    /// Reopen the last split for this vault. Returns false when nothing was saved or nothing still exists.
+    /// Reopen the last split/tab layout for this vault. Returns false when nothing was saved or nothing still exists.
     @discardableResult
     func restoreSplitLayout() -> Bool {
         guard SessionPersistence.isEnabled(vaultPath: root?.path),
               let data = UserDefaults.standard.data(forKey: key("splitLayout")),
               let raw = SplitLayout.decode(data) else { return false }
         let exists: (String) -> Bool = { p in
-            self.snapshot?.notes[p] != nil || self.snapshot?.canvases[p] != nil || self.snapshot?.bases[p] != nil
+            self.snapshot?.notes[p] != nil || self.snapshot?.canvases[p] != nil || self.snapshot?.bases[p] != nil || self.snapshot?.attachments[p] != nil
         }
         let axis: SplitAxis = raw.axis == .horizontal ? .horizontal : .vertical
         guard let layout = raw.sanitized(existing: exists, total: splitAxisTotal(axis)) else { return false }
-        if layout.panes.count < 2 {
+        let hasTabs = layout.panes.contains { $0.tabs.count > 1 }
+        if layout.panes.count < 2 && !hasTabs {
             if let path = layout.panes.first(where: { !$0.isGraph })?.path { openNote(path); return true }
             return false
         }
         splitAxis = axis
         paneRatios = layout.ratios
         panes = layout.panes.map { pane in
-            Pane(id: UUID(), path: pane.path, text: contentForPane(pane.path), mode: .read, isGraph: pane.isGraph)
+            let tabs = pane.tabs.map { tab in
+                NoteTab(id: UUID(), path: tab.path, text: contentForPane(tab.path), mode: .read, isGraph: tab.isGraph)
+            }
+            return Pane(id: UUID(), tabs: tabs, activeTabIndex: pane.activeTab, isGraph: pane.isGraph)
         }
         focusedPane = layout.focused
         if panes.indices.contains(focusedPane), panes[focusedPane].isGraph {
@@ -2416,7 +3104,7 @@ extension Workspace {
         historyIndex = p.historyIndex
         guard let path = p.path else { return false }
         openNote(path, recordHistory: true)
-        return isSplit
+        return isSplit || hasTabs
     }
 
     /// Content-area length along the split axis, minus docked sidebar/inspector for a side-by-side split.

@@ -248,7 +248,29 @@ struct OnyxApp: App {
             ShortcutMenus.button("switcher") { ws.show(.switcher) }
             ShortcutMenus.button("palette") { ws.show(.palette) }
         }
-        CommandGroup(after: .saveItem) {
+        CommandGroup(replacing: .saveItem) {
+            Button(ws.focusedHasMultipleTabs ? "Close Tab" : (ws.isSplit ? "Close Pane" : "Close")) {
+                if let w = NSApp.keyWindow, w === MainWindow.current || MainWindow.isVaultWindow(w) {
+                    switch CloseShortcut.action(isVaultWindow: true, isSplit: ws.isSplit, hasMultipleTabs: ws.focusedHasMultipleTabs) {
+                    case .closeTab:
+                        if ws.overlay != .none, ws.overlay != .graph { ws.show(.none) }
+                        ws.closeTab()
+                    case .closePane:
+                        if ws.overlay != .none, ws.overlay != .graph { ws.show(.none) }
+                        ws.closePane()
+                    case .fallThrough:
+                        w.performClose(nil)
+                    }
+                } else {
+                    NSApp.keyWindow?.performClose(nil)
+                }
+            }
+            .keyboardShortcut("w", modifiers: .command)
+            Button("Close Window") {
+                NSApp.keyWindow?.performClose(nil)
+            }
+            .keyboardShortcut("w", modifiers: [.command, .shift])
+            Divider()
             ShortcutMenus.button("save") { ws.lintOnSave(); ws.flushSave() }
             Divider()
             // Delete is disabled while a palette is open; ⌘⌫ is also kept off the menu item so the editor and text fields can use it.
@@ -296,10 +318,19 @@ struct OnyxApp: App {
             }
         }
         CommandMenu("Pane") {
+            ShortcutMenus.button("newtab") { ws.newTab() }
+            ShortcutMenus.button("reopentab", disabled: ws.closedTabs.isEmpty) { ws.reopenClosedTab() }
+            ShortcutMenus.button("duplicatetab", disabled: ws.currentPath == nil) { ws.duplicateTab() }
+            ShortcutMenus.button("nexttab", disabled: !ws.focusedHasMultipleTabs) { ws.selectNextTab(1) }
+            ShortcutMenus.button("prevtab", disabled: !ws.focusedHasMultipleTabs) { ws.selectNextTab(-1) }
+            ShortcutMenus.button("closeothertabs", disabled: !ws.focusedHasMultipleTabs) { ws.closeOtherTabs() }
+            ShortcutMenus.button("closetoright", disabled: !ws.focusedHasMultipleTabs) { ws.closeTabsToRight() }
+            ShortcutMenus.button("tabtosplit", disabled: ws.currentPath == nil) { ws.openTabInSplit() }
+            Divider()
             ShortcutMenus.button("split") { ws.split(.vertical) }
             ShortcutMenus.button("splitdown") { ws.split(.horizontal) }
             ShortcutMenus.button("newpane") { ws.newNoteInPane() }
-            ShortcutMenus.button("closepane", disabled: !ws.isSplit) { ws.closePane() }
+            ShortcutMenus.button("closepane", title: ws.focusedHasMultipleTabs ? "Close Tab" : "Close Pane", disabled: !ws.isSplit && !ws.focusedHasMultipleTabs) { if !ws.closeTab() { ws.closePane() } }
             Divider()
             ShortcutMenus.button("nextpane", disabled: !ws.isSplit) { ws.focusNextPane() }
             ShortcutMenus.button("prevpane", disabled: !ws.isSplit) { ws.focusNextPane(-1) }
@@ -316,11 +347,13 @@ struct OnyxApp: App {
             Divider()
             ShortcutMenus.button("files", title: ws.sidebarVisible ? "Hide Sidebar" : "Show Sidebar") { ws.toggleDockedSidebar(.files) }
             ShortcutMenus.button("search") { ws.sidebarTab = .search; if !ws.sidebarVisible { ws.toggleSidebar() }; ws.focusSearch += 1 }
+            ShortcutMenus.button("semanticsearch") { ws.openSemanticSearch() }
             ShortcutMenus.button("recent") { ws.toggleSidebar(.recent) }
             ShortcutMenus.button("bookmarks") { ws.toggleSidebar(.bookmarks) }
             ShortcutMenus.button("tags") { ws.toggleSidebar(.tags) }
             ShortcutMenus.button("git") { ws.toggleSidebar(.git) }
             ShortcutMenus.button("notehistory") { ws.showNoteHistory() }
+            ShortcutMenus.button("critic-review", disabled: ws.currentPath?.lowercased().hasSuffix(".md") != true || ws.isCanvas || ws.isBase || ws.isFile) { ws.toggleCriticReview() }
             Divider()
             ShortcutMenus.button("inspector") { ws.toggleInspector() }
             ShortcutMenus.button("outline") { ws.toggleInspector() }

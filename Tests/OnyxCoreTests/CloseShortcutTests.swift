@@ -16,6 +16,12 @@ final class CloseShortcutTests: XCTestCase {
         XCTAssertEqual(CloseShortcut.action(isVaultWindow: false, isSplit: false), .fallThrough)
     }
 
+    func testMultipleTabsClosesActiveTabFirst() {
+        XCTAssertEqual(CloseShortcut.action(isVaultWindow: true, isSplit: false, hasMultipleTabs: true), .closeTab)
+        XCTAssertEqual(CloseShortcut.action(isVaultWindow: true, isSplit: true, hasMultipleTabs: true), .closeTab)
+        XCTAssertEqual(CloseShortcut.action(isVaultWindow: false, isSplit: true, hasMultipleTabs: true), .fallThrough)
+    }
+
     func testClosePaneIsBoundToCommandWByDefault() {
         XCTAssertEqual(CommandCatalog.all.first(where: { $0.id == "closepane" })?.defaultChords, [.command("w")])
     }

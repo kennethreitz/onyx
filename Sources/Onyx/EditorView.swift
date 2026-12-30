@@ -54,16 +54,35 @@ final class OnyxTextView: NSTextView {
     /// Obsidian's `autoPairBrackets` / `autoPairMarkdown` (default on).
     var smartPairs: () -> SmartPairs.Settings = { SmartPairs.Settings() }
     override var acceptableDragTypes: [NSPasteboard.PasteboardType] { super.acceptableDragTypes + Self.attachmentDragTypes }
+    private func blocksSidebarDrop(_ sender: NSDraggingInfo) -> Bool {
+        SidebarDrag.isInternal(sender) && !SidebarDrag.dropCommandHeld
+    }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if blocksSidebarDrop(sender) {
+            NSCursor.operationNotAllowed.set()
+            return []
+        }
         let op = super.draggingEntered(sender)
         return isAttachmentDrag(sender) && op.isEmpty ? attachmentDragOperation(sender) : op
     }
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if blocksSidebarDrop(sender) {
+            NSCursor.operationNotAllowed.set()
+            return []
+        }
         let op = super.draggingUpdated(sender)
         return isAttachmentDrag(sender) && op.isEmpty ? attachmentDragOperation(sender) : op
     }
+    override func wantsPeriodicDraggingUpdates() -> Bool {
+        SidebarDrag.isActive || super.wantsPeriodicDraggingUpdates()
+    }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if blocksSidebarDrop(sender) { return false }
+        return super.prepareForDragOperation(sender)
+    }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        performAttachmentDrop(sender) || super.performDragOperation(sender)
+        if blocksSidebarDrop(sender) { return false }
+        return performAttachmentDrop(sender) || super.performDragOperation(sender)
     }
     override func paste(_ sender: Any?) {
         if !pasteAttachments() { super.paste(sender) }
@@ -113,6 +132,14 @@ final class OnyxTextView: NSTextView {
             onFollowLink(target); return
         }
         super.mouseDown(with: event)
+    }
+
+    override func otherMouseUp(with event: NSEvent) {
+        if event.buttonNumber == 2, let target = wikilinkHit(at: convert(event.locationInWindow, from: nil))?.target {
+            onFollowLink(target)
+            return
+        }
+        super.otherMouseUp(with: event)
     }
 
     // ⌘-hover over a [[link]] shows the same preview card the reader shows on hover.
@@ -617,7 +644,10 @@ struct EditorView: NSViewRepresentable {
         tv.fieldSuggest = { [weak ws] part, q in ws?.fieldSuggestions(part, q) ?? [] }
         tv.tagSuggest = { [weak ws] q in ws?.tagSuggestions(q) ?? [] }
         tv.onOpenTag = { [weak ws] t in ws?.revealTag(t) }
-        tv.onFollowLink = { [weak ws] t in GraphPreviewController.shared.close(); ws?.openLink(t) }
+        tv.onFollowLink = { [weak ws, weak c = context.coordinator] t in
+            GraphPreviewController.shared.close()
+            ws?.openLink(t, inNewTab: true, background: true, sourcePane: c?.parent.paneID)
+        }
         tv.onExtract = { [weak ws] in ws?.beginExtract() }
         tv.vaultRoot = { [weak ws] in ws?.root }
         tv.smartIndentList = { [weak ws] in

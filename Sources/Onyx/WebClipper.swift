@@ -160,9 +160,9 @@ import OnyxCore
     }
     nonisolated func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                              decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
-        let mime = navigationResponse.response.mimeType?.lowercased() ?? "text/html"
-        let isPage = mime.contains("html") || mime.hasPrefix("text/")
         MainActor.assumeIsolated {
+            let mime = navigationResponse.response.mimeType?.lowercased() ?? "text/html"
+            let isPage = mime.contains("html") || mime.hasPrefix("text/")
             if navigationResponse.isForMainFrame, !isPage {
                 decisionHandler(.cancel)
                 finishLoad(Failure(message: "it isn’t a web page (\(mime))"))

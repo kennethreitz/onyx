@@ -56,6 +56,11 @@ Replace in Vault opens a preview of every match, grouped by note, with per-match
 | Toggle Highlight | — |
 | Toggle Inline Code | — |
 | Toggle Comment | <kbd>⌘/</kbd> |
+| Suggest Addition | — |
+| Suggest Deletion | — |
+| Suggest Substitution | — |
+| Mark for Review | — |
+| Add Review Comment | — |
 | Insert Wikilink | — |
 | Insert Markdown Link | — |
 | Heading 1 | — |
@@ -96,6 +101,7 @@ Replace in Vault opens a preview of every match, grouped by note, with per-match
 | Tags | <kbd>⇧⌘T</kbd> |
 | Source Control | <kbd>⇧⌘Y</kbd> |
 | Version History | — |
+| Review CriticMarkup | <kbd>⇧⌘C</kbd> |
 | Show Outline | <kbd>⌥⌘I</kbd> |
 | Outline | <kbd>⌥⌘1</kbd> |
 | Links | <kbd>⌥⌘2</kbd> |
@@ -121,11 +127,11 @@ Backlinks lists notes that link to the current one (click to open at that line) 
 
 | Command | Default |
 | --- | --- |
-| Today’s Daily Note | <kbd>⌘T</kbd> · <kbd>⌘\</kbd> |
-| Previous Daily Note | <kbd>⌥⌘[</kbd> |
-| Next Daily Note | <kbd>⌥⌘]</kbd> |
-| Back | <kbd>⌘[</kbd> |
-| Forward | <kbd>⌘]</kbd> |
+| Today’s Daily Note | <kbd>⌘\</kbd> |
+| Previous Daily Note | <kbd>⌘[</kbd> |
+| Next Daily Note | <kbd>⌘]</kbd> |
+| Back | <kbd>⌥⌘[</kbd> |
+| Forward | <kbd>⌥⌘]</kbd> |
 | Homepage | <kbd>⇧⌘H</kbd> |
 | Open Random Note | — |
 | Focus Graph | <kbd>⌘G</kbd> |

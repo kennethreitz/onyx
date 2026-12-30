@@ -134,7 +134,7 @@ struct SyncOnlyConnectSheet: View {
                         }
                         Button { Task { await refresh() } } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.borderless).help("Refresh")
                     }
-                    if let v = chosen, v.password == nil {
+                    if let v = chosen, v.needsEncryptionPassword {
                         SecureField("Encryption password", text: $vaultPassword, prompt: Text("Vault end-to-end password"))
                     }
                     TextField("Device name", text: $deviceName)
@@ -157,7 +157,7 @@ struct SyncOnlyConnectSheet: View {
                 } else {
                     Button(existing == nil ? "Create Local Copy and Sync" : "Reconnect and Sync") { Task { await connect() } }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(chosen == nil || (chosen?.password == nil && vaultPassword.isEmpty) || busy != nil)
+                        .disabled(chosen == nil || (chosen?.needsEncryptionPassword == true && vaultPassword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || busy != nil)
                 }
             }
         }

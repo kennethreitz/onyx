@@ -13,6 +13,7 @@ let package = Package(
         .target(name: "OnyxCore", path: "Sources/OnyxCore"),
         .executableTarget(name: "Onyx", dependencies: ["OnyxCore", "OnyxSync"], path: "Sources/Onyx"),
         .testTarget(name: "OnyxCoreTests", dependencies: ["OnyxCore"], path: "Tests/OnyxCoreTests"),
+        .testTarget(name: "OnyxTests", dependencies: ["Onyx", "OnyxCore"], path: "Tests/OnyxTests"),
         // Obsidian Sync protocol (reverse-engineered; see docs/obsidian-sync-protocol.md).
         .target(name: "OnyxSync", dependencies: ["OnyxCore"], path: "Sources/OnyxSync"),
         // Performance harness against a real vault (see docs/performance.md).

@@ -47,7 +47,7 @@ import OnyxCore
         guard playable else { return false }
         if duration > 0, duration < 3 * 3600 {
             let u = url
-            let peaks = await Task.detached(priority: .utility) { AudioPlayerModel.peaks(u) }.value
+            let peaks = await Task.detached(priority: .utility) { await AudioPlayerModel.peaks(u) }.value
             waveform = AudioPlayback.waveform(peaks, bins: 480)
         }
         return true
@@ -82,13 +82,10 @@ import OnyxCore
     }
 
     /// Peak amplitude every ~20 ms, decoded at 8 kHz mono (cheap, and plenty for a 480-bar waveform).
-    nonisolated static func peaks(_ url: URL) -> [Float] {
+    nonisolated static func peaks(_ url: URL) async -> [Float] {
         let asset = AVURLAsset(url: url)
-        let sem = DispatchSemaphore(value: 0)
-        var track: AVAssetTrack?
-        asset.loadTracks(withMediaType: .audio) { t, _ in track = t?.first; sem.signal() }
-        sem.wait()
-        guard let track, let reader = try? AVAssetReader(asset: asset) else { return [] }
+        guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
+              let reader = try? AVAssetReader(asset: asset) else { return [] }
         let out = AVAssetReaderTrackOutput(track: track, outputSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
             AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
