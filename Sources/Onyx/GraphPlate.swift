@@ -45,7 +45,7 @@ enum GraphPlate {
     }
 }
 
-/// Two or three words as a running head: the current one in ink with a hairline, the rest faint.
+/// Two or three words as a running head, with a hairline under the current choice.
 struct PlateChoice<T: Hashable>: View {
     var options: [(String, T)]
     @Binding var value: T
@@ -64,7 +64,7 @@ struct PlateChoice<T: Hashable>: View {
                     Text(opt.0.lowercased())
                         .font(.custom("LMRomanCaps10-Regular", size: 11.5))
                         .tracking(1.15)
-                        .foregroundStyle(value == opt.1 ? Color.ink : Color.faint)
+                        .foregroundStyle(value == opt.1 ? Color.ink : Color.control)
                         .padding(.vertical, 3)
                         .overlay(alignment: .bottom) {
                             Rectangle()

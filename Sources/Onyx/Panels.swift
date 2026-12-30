@@ -57,8 +57,8 @@ struct PanelHeader<Tab: Identifiable & Hashable>: View {
                     Image(systemName: symbol(t))
                         .font(.system(size: 12.5, weight: selection == t ? .semibold : .regular))
                         .frame(minWidth: 17, idealWidth: 28, maxWidth: 28, minHeight: 24, maxHeight: 24)
-                        .foregroundStyle(selection == t ? Color.ink : Color.faint)
-                        .background(selection == t ? Color.ink.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
+                        .foregroundStyle(selection == t ? Color.ink : Color.control)
+                        .background(selection == t ? Color.ink.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -73,7 +73,7 @@ struct PanelHeader<Tab: Identifiable & Hashable>: View {
             if let accessory { accessory }
             if showsPin {
                 Button { withAnimation(Motion.layout) { pinned.toggle() }; onPin?(pinned) } label: {
-                    Image(systemName: pinned ? "pin.fill" : "pin").font(.system(size: 11)).foregroundStyle(Color.faint).frame(width: 20, height: 24)
+                    Image(systemName: pinned ? "pin.fill" : "pin").font(.system(size: 11)).foregroundStyle(Color.control).frame(width: 20, height: 24)
                 }.buttonStyle(.plain).help(pinned ? "Unpin" : "Pin (three-pane layout)")
             }
         }
@@ -488,7 +488,7 @@ struct TreeNodeView: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 8.5, weight: .semibold))
                         .rotationEffect(.degrees(isOpen ? 90 : 0))
-                        .foregroundStyle(Color.faint)
+                        .foregroundStyle(Color.control)
                         .frame(width: 12)
                         .contentShape(Rectangle())
                 } else {
@@ -508,7 +508,7 @@ struct TreeNodeView: View {
                 } else {
                     Text(node.displayName)
                         .font(.system(size: 12.5, weight: treeNameWeight))
-                        .foregroundStyle(node.isNote || node.isFolder || node.path.isCanvasPath || node.path.isBasePath ? Color.ink : Color.faint)
+                        .foregroundStyle(node.isNote || node.isFolder || node.path.isCanvasPath || node.path.isBasePath ? Color.ink : Color.control)
                         .underline(node.folderNote != nil, color: Color.faint.opacity(0.45))
                         .lineLimit(1).truncationMode(.middle)
                     if !node.isFolder && !node.isNote {
@@ -610,7 +610,7 @@ struct SortMenu: View {
     var ws: Workspace
     var body: some View {
         Menu { SortChoices(ws: ws, folder: nil) } label: {
-            Image(systemName: "arrow.up.arrow.down").font(.system(size: 10.5)).foregroundStyle(ws.treeOrder.base == .standard ? Color.faint : Color.ink)
+            Image(systemName: "arrow.up.arrow.down").font(.system(size: 10.5)).foregroundStyle(ws.treeOrder.base == .standard ? Color.control : Color.ink)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().frame(width: 22, height: 24)
         .help("Sort: \(ws.treeOrder.base.key.title), \(ws.treeOrder.base.ascending ? "ascending" : "descending")")
@@ -1129,7 +1129,7 @@ struct GitPanel: View {
                 Button { withAnimation(Motion.quick) { ws.gitPanelSection = s } } label: {
                     Text(s.title)
                         .font(.system(size: 11, weight: ws.gitPanelSection == s ? .semibold : .regular))
-                        .foregroundStyle(ws.gitPanelSection == s ? Color.ink : Color.faint)
+                        .foregroundStyle(ws.gitPanelSection == s ? Color.ink : Color.control)
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(ws.gitPanelSection == s ? Color.ink.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: Radius.control))
                 }.buttonStyle(.plain)

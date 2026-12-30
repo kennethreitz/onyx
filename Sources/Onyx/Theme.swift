@@ -20,6 +20,8 @@ enum Theme {
     static let faint = dyn(0x8a8a82, 0x7f7e76)
     /// Chrome labels at 9.5–11pt: a shade darker in light mode so they clear ~4:1 on paper.
     static let faintLabel = dyn(0x7f7f78, 0x7f7e76)
+    /// Resting color for actionable chrome. Keep controls legible on both paper surfaces.
+    static let control = dyn(0x66665e, 0xa4a399)
     static let border = dyn(0xdedcd2, 0x34332e)
     static let cursor = dyn(0x5a7a9e, 0x7aa8cc)
     static let selection = dyn(0xffdc28, 0xffdc28, 0.22, 0.14)
@@ -85,6 +87,7 @@ extension Color {
     static let ink = Color(nsColor: Theme.ink)
     static let muted = Color(nsColor: Theme.muted)
     static let faint = Color(nsColor: Theme.faintLabel)
+    static let control = Color(nsColor: Theme.control)
     static let hairline = Color(nsColor: Theme.border)
     static let cursorBlue = Color(nsColor: Theme.cursor)
     static let warn = Color(nsColor: Theme.warn)

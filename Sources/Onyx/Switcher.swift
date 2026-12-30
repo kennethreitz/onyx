@@ -48,7 +48,7 @@ struct PaletteView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: onCreate != nil ? "doc.text.magnifyingglass" : "command").font(.system(size: 15)).foregroundStyle(Color.faint)
+                Image(systemName: onCreate != nil ? "doc.text.magnifyingglass" : "command").font(.system(size: 15)).foregroundStyle(Color.control)
                 TextField(placeholder, text: $query)
                     .textFieldStyle(.plain)
                     .font(Theme.serif(21))
@@ -183,7 +183,7 @@ struct PaletteView: View {
     /// Selection is an inset, rounded wash (not a full-bleed bar); hover is half as strong.
     func rowBackground(selected: Bool, hovered: Bool) -> some View {
         RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-            .fill(Color.ink.opacity(selected ? 0.075 : (hovered ? 0.035 : 0)))
+            .fill(Color.ink.opacity(selected ? 0.10 : (hovered ? 0.05 : 0)))
             .padding(.horizontal, Space.s)
     }
 
@@ -204,7 +204,7 @@ struct PaletteView: View {
                 }
             }
             Spacer()
-            if !item.shortcut.isEmpty { Keycaps(keys: item.shortcut).opacity(selected ? 1 : 0.8) }
+            if !item.shortcut.isEmpty { Keycaps(keys: item.shortcut) }
         }
         .padding(.horizontal, 18).padding(.vertical, item.subtitle.isEmpty ? 8 : 6)
         .frame(minHeight: 34)
@@ -221,7 +221,7 @@ struct PaletteView: View {
                 Text(folder.isEmpty ? "new \(noun) in the vault root" : "new \(noun) in \(folder)").font(.system(size: 11)).foregroundStyle(Color.faint).lineLimit(1)
             }
             Spacer()
-            Keycaps(keys: "⇧↩").opacity(selected ? 1 : 0.8)
+            Keycaps(keys: "⇧↩")
         }
         .padding(.horizontal, 18).padding(.vertical, 6)
         .frame(minHeight: 34)

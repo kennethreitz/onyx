@@ -11,7 +11,6 @@ struct RootView: View {
     @AppStorage(Prefs.readerSize) private var readerSize = 19.0
     @AppStorage(Prefs.editorSize) private var editorSize = 14.0
     @AppStorage(Prefs.measure) private var measure = 41.0
-    @State private var footerHover = false
     @State private var showLights = false
     @State private var keyMonitor: Any?
     @State private var flagsMonitor: Any?
@@ -91,10 +90,10 @@ struct RootView: View {
                         if i > 0 { Text(crumbs[i - 1].isAncestor ? "›" : "/").foregroundStyle(Color.faint.opacity(0.55)) }
                         switch c.kind {
                         case .ancestor(let path, let others):
-                            PathSegment(text: c.name, color: Color.faint.opacity(0.85), help: "Part of \(c.name)") { ws.openNote(path) }
+                            PathSegment(text: c.name, color: Color.control, help: "Part of \(c.name)") { ws.openNote(path) }
                             if !others.isEmpty { OtherParentsMenu(ws: ws, paths: others) }
                         case .folder(let path):
-                            PathSegment(text: c.name, color: Color.faint.opacity(0.85), help: "Reveal \(c.name) in the sidebar") {
+                            PathSegment(text: c.name, color: Color.control, help: "Reveal \(c.name) in the sidebar") {
                                 ws.revealFolder(path)
                             }
                         case .note:
@@ -130,7 +129,7 @@ struct RootView: View {
         }
     }
 
-    // MARK: Footer — a quiet bar under the page; icons settle until you hover
+    // MARK: Footer — a quiet bar under the page
 
     var footer: some View {
         VStack {
@@ -146,8 +145,6 @@ struct RootView: View {
                     FooterButton(symbol: "arrow.up.left.and.arrow.down.right", help: "Focus mode (⌃⌘F)") { ws.toggleFocusMode() }
                 }
                 .fixedSize()
-                .opacity(footerHover ? 1 : 0.55)
-                .animation(.easeOut(duration: 0.2), value: footerHover)
                 Spacer(minLength: 8)
                 // Status cluster: badges and counts stay together on the right, with even spacing.
                 // Counts shrink first (words, then backlinks, then characters) so a tight window
@@ -170,8 +167,6 @@ struct RootView: View {
                 }
                 .padding(.trailing, 4)
                 FooterButton(symbol: "sidebar.right", help: "Outline (⌥⌘I)", on: ws.inspectorVisible) { ws.toggleInspector() }
-                    .opacity(footerHover ? 1 : 0.55)
-                    .animation(.easeOut(duration: 0.2), value: footerHover)
             }
             .padding(.horizontal, 8)
             .frame(height: 28)
@@ -187,7 +182,6 @@ struct RootView: View {
                         .task(id: t) { try? await Task.sleep(nanoseconds: 2_800_000_000); withAnimation(Motion.quick) { ws.toast = nil } }
                 }
             }
-            .onHover { footerHover = $0 }
         }
     }
 
@@ -767,7 +761,7 @@ struct FooterCountLabel: View {
                     Text(text)
                         .lineLimit(1)
                         .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(Color.faint)
+                        .foregroundStyle(Color.control)
                         .fixedSize()
                 }
                 // Last resort: the shortest label, willing to truncate if the bar is extremely tight.
@@ -775,7 +769,7 @@ struct FooterCountLabel: View {
                     Text(shortest)
                         .lineLimit(1)
                         .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(Color.faint)
+                        .foregroundStyle(Color.control)
                         .minimumScaleFactor(0.85)
                 }
             }
@@ -800,9 +794,9 @@ struct FooterButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 11, weight: on ? .medium : .regular))
-                .foregroundStyle(on || hover ? Color.ink : Color.faint)
+                .foregroundStyle(on || hover ? Color.ink : Color.control)
                 .frame(width: 22, height: 22)
-                .background(hover ? Color.ink.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: Radius.small))
+                .background(Color.ink.opacity(on ? 0.09 : (hover ? 0.06 : 0)), in: RoundedRectangle(cornerRadius: Radius.small))
                 .contentShape(Rectangle())
                 .animation(Motion.hover, value: hover)
         }
@@ -949,11 +943,11 @@ struct GitBadge: View {
     var action: () -> Void
     var body: some View {
         let (symbol, color): (String, Color) = switch git.state {
-            case .synced: ("checkmark.circle", Color.faint)
-            case .committing, .pulling: ("arrow.triangle.2.circlepath", Color.faint)
-            case .pushing: ("arrow.up.circle", Color.faint)
-            case .offline: ("wifi.slash", Color.faint)
-            case .localOnly: ("circle.dashed", Color.faint)
+            case .synced: ("checkmark.circle", Color.control)
+            case .committing, .pulling: ("arrow.triangle.2.circlepath", Color.control)
+            case .pushing: ("arrow.up.circle", Color.control)
+            case .offline: ("wifi.slash", Color.control)
+            case .localOnly: ("circle.dashed", Color.control)
             case .conflict: ("exclamationmark.triangle", Color.warn)
             case .failed: ("exclamationmark.circle", Color.warn)
         }
@@ -986,7 +980,7 @@ struct GraphButton: View {
                 .font(.system(size: 10.5, weight: .semibold))
                 .foregroundStyle(on || hover ? Color.ink : Color.muted)
                 .frame(width: 20, height: 20)
-                .background(RoundedRectangle(cornerRadius: Radius.small).fill(Color.ink.opacity(on || hover ? 0.06 : 0)))
+                .background(RoundedRectangle(cornerRadius: Radius.small).fill(Color.ink.opacity(on ? 0.09 : (hover ? 0.06 : 0))))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1051,7 +1045,7 @@ struct OtherParentsMenu: View {
             Section("Also part of") {
                 ForEach(paths, id: \.self) { p in Button(((p as NSString).lastPathComponent as NSString).deletingPathExtension) { ws.openNote(p) } }
             }
-        } label: { Text("+\(paths.count)").foregroundStyle(Color.faint) }
+        } label: { Text("+\(paths.count)").foregroundStyle(Color.control) }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .help("Also part of " + paths.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension }.joined(separator: ", "))
     }
@@ -1066,7 +1060,7 @@ struct ClassBadge: View {
         let target = ws.snapshot?.resolve(name, from: ws.currentPath)
         Text(name)
             .font(.system(size: 10, weight: .medium)).tracking(0.3)
-            .foregroundStyle(hover && target != nil ? Color.ink.opacity(0.75) : Color.faint)
+            .foregroundStyle(target == nil ? Color.faint : (hover ? Color.ink : Color.control))
             .padding(.horizontal, 6).padding(.vertical, 1.5)
             .background(Capsule().strokeBorder(Color.hairline))
             .padding(.leading, 3)

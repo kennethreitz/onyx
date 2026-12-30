@@ -80,6 +80,8 @@ rather than invent numbers; the page itself is typeset by the reader and editor 
   note. `warn` (burnt amber) and `danger` (madder red) are the only alarm tints; no system orange/red.
   `Theme.faint` stays the editor's syntax gray; `Color.faint` (`faintLabel`) is a shade darker in light
   mode so small chrome labels clear ~4:1 on paper.
+  `Color.control` is the resting color for actionable icons and labels. It stays legible on the
+  paper and sidebar surfaces in both appearances. Reader CSS uses the same control colors.
 - **States**: hover is an ink wash at ~4% (rows) or 6% (icon buttons); selection ~7–8%; focus is a
   slate ring. Shortcuts render as `Keycaps` (one cap per modifier, two spaces between chords).
 - **Empty states** (`QuietEmpty`): one italic serif line in muted, plus an optional caption hint.

@@ -872,7 +872,7 @@ struct GraphView: View {
                     .tracking(filterLabel == "Filter" ? 1.15 : 0)
                 Image(systemName: "chevron.down").font(.system(size: 7, weight: .semibold))
             }
-            .foregroundStyle(filterLabel == "Filter" ? Color.faint : Color.ink)
+            .foregroundStyle(filterLabel == "Filter" ? Color.control : Color.ink)
         }
         .menuStyle(.borderlessButton).fixedSize()
     }

@@ -178,10 +178,10 @@ struct SyncBadge: View {
     @Environment(\.openSettings) private var openSettings
     var body: some View {
         let (symbol, color): (String, Color) = switch sync.status.phase {
-            case .synced: ("checkmark.icloud", Color.faint)
-            case .connecting, .syncing: ("arrow.triangle.2.circlepath.icloud", Color.faint)
-            case .paused: ("pause.circle", Color.faint)
-            case .offline: ("icloud.slash", Color.faint)
+            case .synced: ("checkmark.icloud", Color.control)
+            case .connecting, .syncing: ("arrow.triangle.2.circlepath.icloud", Color.control)
+            case .paused: ("pause.circle", Color.control)
+            case .offline: ("icloud.slash", Color.control)
             case .error, .needsAttention: ("exclamationmark.icloud", Color.warn)
         }
         Button(action: action) {

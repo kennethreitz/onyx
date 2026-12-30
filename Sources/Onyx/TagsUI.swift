@@ -225,7 +225,7 @@ struct TagsPanel: View {
                 }
                 .onExitCommand { m.filter = ""; filterFocused = false }
             if !m.filter.isEmpty {
-                Button { m.filter = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 10.5)).foregroundStyle(Color.faint) }
+                Button { m.filter = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 10.5)).foregroundStyle(Color.control) }
                     .buttonStyle(.plain).help("Clear filter")
             }
             Menu {
@@ -243,7 +243,7 @@ struct TagsPanel: View {
                     Button("Undo Rename \(m.lastUndoLabel)") { ws.undoTagRename() }
                 }
             } label: {
-                Image(systemName: "arrow.up.arrow.down").font(.system(size: 10.5)).foregroundStyle(m.sort == .name ? Color.faint : Color.ink)
+                Image(systemName: "arrow.up.arrow.down").font(.system(size: 10.5)).foregroundStyle(m.sort == .name ? Color.control : Color.ink)
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().frame(width: 22, height: 22)
             .help("Sort \(m.sort == .name ? "by name" : "by count")\(m.exactOnly ? " · exact matches only" : "")")
@@ -407,9 +407,9 @@ struct TagNotesSection: View {
                     }.buttonStyle(.plain)
                     .help(m.exactOnly ? "Showing notes tagged exactly #\(node.path). Click to include nested tags." : "Including notes with nested tags (#\(node.path)/…). Click for exact matches only.")
                 }
-                Button { ws.searchTag(node.path) } label: { Image(systemName: "magnifyingglass").font(.system(size: 10.5)).foregroundStyle(Color.faint) }
+                Button { ws.searchTag(node.path) } label: { Image(systemName: "magnifyingglass").font(.system(size: 10.5)).foregroundStyle(Color.control) }
                     .buttonStyle(.plain).help("Search for tag:\(node.path)")
-                Button { m.selected = nil } label: { Image(systemName: "xmark").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Color.faint) }
+                Button { m.selected = nil } label: { Image(systemName: "xmark").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Color.control) }
                     .buttonStyle(.plain).help("Close")
             }
             .padding(.horizontal, 12).padding(.top, 7).padding(.bottom, 4)
