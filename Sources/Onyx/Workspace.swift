@@ -144,6 +144,12 @@ final class Workspace {
     var closedTabs = ClosedTabStack()
     var splitAxis: SplitAxis = .vertical
     var paneFrames: [UUID: CGRect] = [:]   // window coords, top-left origin
+    /// Visible tab strip of each pane, by pane id (window coords, top-left origin). Absent when hidden.
+    var tabStripFrames: [UUID: CGRect] = [:]
+    /// Each pane's tab pills, by pane id then tab id (window coords, top-left origin).
+    var tabPillFrames: [UUID: [UUID: CGRect]] = [:]
+    /// The tab drag in progress, if any. Shared so other panes can show where the tab would land.
+    var tabDrag: TabDragSession? = nil
     /// Relative sizes along the split axis, one per pane, summing to 1. Session-only
     /// (not written to defaults). Empty when there is no split.
     var paneRatios: [Double] = []   // persisted per vault with the axis and open notes
@@ -2428,6 +2434,14 @@ struct NoteTab: Identifiable, Equatable {
     }
 }
 
+/// A tab being dragged by its pill. `target` is where it would land if dropped now.
+struct TabDragSession: Equatable {
+    var tabID: UUID
+    var sourcePaneID: UUID
+    var pointer: CGPoint
+    var target: TabStrip.TabDropTarget?
+}
+
 struct Pane: Identifiable, Equatable {
     let id: UUID
     var tabs: [NoteTab]
@@ -2854,6 +2868,120 @@ extension Workspace {
         panes[paneIndex].tabs = res.tabs
         panes[paneIndex].activeTabIndex = res.activeIndex
         persistSplitLayout()
+    }
+
+    // MARK: Dragging tabs between panes
+
+    /// Panes as the drop resolver sees them, in pane order.
+    func tabDropPanes() -> [TabStrip.DropPane] {
+        panes.map { pane in
+            let pills = tabPillFrames[pane.id] ?? [:]
+            let mids = pane.tabs.map { tab in pills[tab.id].map { Double($0.midX) } ?? Double.infinity }
+            let strip = TabStrip.shouldShowTabBar(tabCount: pane.tabs.count) ? tabStripFrames[pane.id] : nil
+            return TabStrip.DropPane(
+                frame: paneFrames[pane.id] ?? .null,
+                stripFrame: strip,
+                tabMidpoints: mids,
+                acceptsTabs: !pane.isGraph
+            )
+        }
+    }
+
+    func updateTabDrag(tabID: UUID, sourcePane: Int, pointer: CGPoint) {
+        guard isSplit, panes.indices.contains(sourcePane), !panes[sourcePane].isGraph else { return }
+        let target = TabStrip.dropTarget(pointer: pointer, sourcePane: sourcePane, panes: tabDropPanes())
+        let next = TabDragSession(tabID: tabID, sourcePaneID: panes[sourcePane].id, pointer: pointer, target: target)
+        if tabDrag != next { tabDrag = next }
+    }
+
+    func endTabDrag() {
+        if tabDrag != nil { tabDrag = nil }
+    }
+
+    /// Insertion gap to draw on `paneIndex`'s strip while a tab from another pane hovers over it.
+    func crossPaneInsertionSlot(forPane paneIndex: Int) -> Int? {
+        guard let drag = tabDrag, panes.indices.contains(paneIndex),
+              panes[paneIndex].id != drag.sourcePaneID,
+              case .insert(let pane, let slot)? = drag.target, pane == paneIndex else { return nil }
+        return slot
+    }
+
+    /// True while a dragged tab hovers over another pane's content, which appends it there.
+    func isAppendDropTarget(paneIndex: Int) -> Bool {
+        guard let drag = tabDrag, panes.indices.contains(paneIndex),
+              panes[paneIndex].id != drag.sourcePaneID,
+              case .append(let pane)? = drag.target else { return false }
+        return pane == paneIndex
+    }
+
+    /// Drop a dragged tab where the pointer is. Returns true when the tab moved to another pane.
+    @discardableResult
+    func finishTabDrag(tabID: UUID, sourcePane: Int, pointer: CGPoint) -> Bool {
+        defer { endTabDrag() }
+        guard panes.indices.contains(sourcePane),
+              let sourceIndex = panes[sourcePane].tabs.firstIndex(where: { $0.id == tabID }) else { return false }
+        guard isSplit, let target = TabStrip.dropTarget(pointer: pointer, sourcePane: sourcePane, panes: tabDropPanes()) else { return false }
+        switch target {
+        case .reorder(let slot):
+            guard let destination = TabStrip.destinationIndex(from: sourceIndex, insertionSlot: slot, count: panes[sourcePane].tabs.count) else { return false }
+            withAnimation(Motion.layout) {
+                reorderTab(from: sourceIndex, to: destination, inPane: sourcePane)
+            }
+            return false
+        case .insert(let pane, let slot):
+            return moveTab(tabID: tabID, fromPane: sourcePane, toPane: pane, insertionSlot: slot)
+        case .append(let pane):
+            return moveTab(tabID: tabID, fromPane: sourcePane, toPane: pane, insertionSlot: nil)
+        }
+    }
+
+    /// Move a tab into another pane at `insertionSlot` (nil appends). The moved tab becomes active
+    /// and the target pane takes focus. If the target already has that note open, its existing tab
+    /// is focused instead. An emptied source pane closes like ⌘W on its last tab.
+    @discardableResult
+    func moveTab(tabID: UUID, fromPane sourceIndex0: Int, toPane targetIndex0: Int, insertionSlot: Int?) -> Bool {
+        guard isSplit, sourceIndex0 != targetIndex0,
+              panes.indices.contains(sourceIndex0), panes.indices.contains(targetIndex0),
+              !panes[sourceIndex0].isGraph, !panes[targetIndex0].isGraph,
+              let sourceIndex = panes[sourceIndex0].tabs.firstIndex(where: { $0.id == tabID }) else { return false }
+        flushSave()
+        captureFocused()
+        let sourceID = panes[sourceIndex0].id
+        let targetID = panes[targetIndex0].id
+        // An unfocused pane showing the live note can hold older text; keep what is on screen.
+        var moving = panes[sourceIndex0].tabs[sourceIndex]
+        if let path = moving.path, path == currentPath, !moving.isGraph { moving.text = text }
+        panes[sourceIndex0].tabs[sourceIndex] = moving
+
+        guard let res = TabStrip.moveBetweenPanes(
+            sourceTabs: panes[sourceIndex0].tabs, sourceActiveIndex: panes[sourceIndex0].activeTabIndex, sourceIndex: sourceIndex,
+            targetTabs: panes[targetIndex0].tabs, targetActiveIndex: panes[targetIndex0].activeTabIndex,
+            insertionSlot: insertionSlot,
+            noteKey: { tab in tab.isGraph ? nil : tab.path }
+        ) else { return false }
+
+        withAnimation(Motion.layout) {
+            panes[targetIndex0].tabs = res.targetTabs
+            panes[targetIndex0].activeTabIndex = res.targetActiveIndex
+            if res.sourceEmptied {
+                paneRatios = PaneRatios.removing(paneRatios, at: sourceIndex0)
+                panes.remove(at: sourceIndex0)
+                paneTop[sourceID] = nil
+                tabStripFrames[sourceID] = nil
+                tabPillFrames[sourceID] = nil
+                if overlay == .graph, graphOverlayPaneID == sourceID { overlay = .none }
+            } else {
+                panes[sourceIndex0].tabs = res.sourceTabs
+                panes[sourceIndex0].activeTabIndex = res.sourceActiveIndex
+            }
+        }
+        guard let targetIndex = panes.firstIndex(where: { $0.id == targetID }) else { return false }
+        focusedPane = targetIndex
+        activateFocusedTab()
+        collapseSingleTabPaneIfNeeded()
+        persistSplitLayout()
+        chromeLog("moveTab → panes=\(panes.count) focused=\(focusedPane) \(currentPath ?? "-")")
+        return true
     }
 
     func tabTitle(for path: String?) -> String {

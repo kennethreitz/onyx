@@ -118,6 +118,113 @@ public enum TabStrip {
         return slot > source ? slot - 1 : slot
     }
 
+    // MARK: Moving a tab to another pane
+
+    /// Where a dragged tab would land, given the pointer in window coordinates (top-left origin).
+    public enum TabDropTarget: Equatable, Sendable {
+        /// Inside the source pane: reorder within it, into gap `slot`.
+        case reorder(slot: Int)
+        /// Over another pane's visible tab strip: insert into gap `slot` of that pane.
+        case insert(pane: Int, slot: Int)
+        /// Over another pane's content (or a pane whose strip is hidden): append to that pane.
+        case append(pane: Int)
+    }
+
+    /// A pane as the drop resolver sees it.
+    public struct DropPane: Equatable, Sendable {
+        /// Whole pane, including its tab strip and the titlebar area above it.
+        public var frame: CGRect
+        /// The visible tab strip, or nil when the strip is hidden (a single-tab pane, focus mode).
+        public var stripFrame: CGRect?
+        /// Midpoints (x) of the pane's tabs in strip order, window coordinates.
+        public var tabMidpoints: [Double]
+        /// Docked graph panes never hold note tabs.
+        public var acceptsTabs: Bool
+
+        public init(frame: CGRect, stripFrame: CGRect?, tabMidpoints: [Double], acceptsTabs: Bool = true) {
+            self.frame = frame
+            self.stripFrame = stripFrame
+            self.tabMidpoints = tabMidpoints
+            self.acceptsTabs = acceptsTabs
+        }
+    }
+
+    /// Resolve a tab drag. Inside the source pane the drag reorders by x, as before, wherever the
+    /// pointer is vertically. Over another note pane, the strip (when visible) picks an insertion
+    /// gap and anywhere else appends. Outside every pane, or over a graph pane, nothing happens.
+    public static func dropTarget(pointer: CGPoint, sourcePane: Int, panes: [DropPane]) -> TabDropTarget? {
+        guard panes.indices.contains(sourcePane) else { return nil }
+        if panes[sourcePane].frame.contains(pointer) {
+            return .reorder(slot: insertionSlot(pointerX: Double(pointer.x), midpoints: panes[sourcePane].tabMidpoints))
+        }
+        guard let hit = panes.indices.first(where: { panes[$0].frame.contains(pointer) }) else { return nil }
+        let pane = panes[hit]
+        guard pane.acceptsTabs else { return nil }
+        if let strip = pane.stripFrame, strip.contains(pointer), !pane.tabMidpoints.isEmpty {
+            return .insert(pane: hit, slot: insertionSlot(pointerX: Double(pointer.x), midpoints: pane.tabMidpoints))
+        }
+        return .append(pane: hit)
+    }
+
+    /// Outcome of moving one tab into another pane.
+    public struct PaneTabMove<T>: Equatable where T: Equatable {
+        public var sourceTabs: [T]
+        public var sourceActiveIndex: Int
+        /// True when the source pane has no tabs left and should close.
+        public var sourceEmptied: Bool
+        public var targetTabs: [T]
+        public var targetActiveIndex: Int
+        /// True when the target already showed the same note, so the existing tab was focused
+        /// and the dragged tab was dropped instead of inserted.
+        public var focusedExisting: Bool
+    }
+
+    /// Move the tab at `sourceIndex` out of `sourceTabs` and into `targetTabs`.
+    /// `insertionSlot` is a gap 0...targetTabs.count; nil appends.
+    /// When `noteKey` gives the moved tab a key that a target tab already has, the first such
+    /// target tab becomes active and nothing is inserted. The moved tab is otherwise made active.
+    /// The source keeps its active tab when a different tab leaves; removing the active tab
+    /// activates its right neighbor, or the new last tab.
+    public static func moveBetweenPanes<T: Equatable>(
+        sourceTabs: [T], sourceActiveIndex: Int, sourceIndex: Int,
+        targetTabs: [T], targetActiveIndex: Int,
+        insertionSlot: Int?,
+        noteKey: (T) -> String?
+    ) -> PaneTabMove<T>? {
+        guard sourceTabs.indices.contains(sourceIndex) else { return nil }
+        var source = sourceTabs
+        let moved = source.remove(at: sourceIndex)
+        let sourceActive: Int
+        if source.isEmpty {
+            sourceActive = 0
+        } else if sourceIndex < sourceActiveIndex {
+            sourceActive = sourceActiveIndex - 1
+        } else if sourceIndex == sourceActiveIndex {
+            sourceActive = min(sourceIndex, source.count - 1)
+        } else {
+            sourceActive = sourceActiveIndex
+        }
+        var target = targetTabs
+        let targetActive: Int
+        var focusedExisting = false
+        if let key = noteKey(moved), let existing = target.firstIndex(where: { noteKey($0) == key }) {
+            targetActive = existing
+            focusedExisting = true
+        } else {
+            let slot = min(max(insertionSlot ?? target.count, 0), target.count)
+            target.insert(moved, at: slot)
+            targetActive = slot
+        }
+        return PaneTabMove(
+            sourceTabs: source,
+            sourceActiveIndex: source.isEmpty ? 0 : min(max(sourceActive, 0), source.count - 1),
+            sourceEmptied: source.isEmpty,
+            targetTabs: target,
+            targetActiveIndex: targetActive,
+            focusedExisting: focusedExisting
+        )
+    }
+
     /// Cycle tab index by `step` (+1 next, -1 previous) with wrap-around.
     public static func steppedIndex(current: Int, count: Int, step: Int) -> Int {
         guard count > 0 else { return 0 }

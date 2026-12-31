@@ -333,6 +333,18 @@ struct RootView: View {
                             }
                         }
                         .overlay {
+                            // While a tab from another pane hovers over this pane's content, a quiet
+                            // outline shows that dropping here appends the tab to this pane.
+                            if ws.isAppendDropTarget(paneIndex: i) {
+                                RoundedRectangle(cornerRadius: Radius.control)
+                                    .strokeBorder(Color.cursorBlue.opacity(0.55), lineWidth: 1.5)
+                                    .background(RoundedRectangle(cornerRadius: Radius.control).fill(Color.cursorBlue.opacity(0.05)))
+                                    .padding(3)
+                                    .allowsHitTesting(false)
+                                    .transition(.opacity)
+                            }
+                        }
+                        .overlay {
                             graphOverlay(paneID: pane.id,
                                          clearTitle: !vertical ? i == 0 : true,
                                          clearFooter: !vertical ? i == ws.panes.count - 1 : true)

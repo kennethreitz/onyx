@@ -175,3 +175,157 @@ final class TabStateTests: XCTestCase {
         XCTAssertTrue(stack.isEmpty)
     }
 }
+
+final class CrossPaneTabMoveTests: XCTestCase {
+    private func key(_ s: String) -> String? { s.hasPrefix("untitled") ? nil : s }
+
+    func testInsertAtGapMakesMovedTabActive() {
+        // Source [A B C] active B. Drag B into target [X Y Z] (active X) at gap 1.
+        let res = TabStrip.moveBetweenPanes(
+            sourceTabs: ["A", "B", "C"], sourceActiveIndex: 1, sourceIndex: 1,
+            targetTabs: ["X", "Y", "Z"], targetActiveIndex: 0,
+            insertionSlot: 1, noteKey: key)!;
+        XCTAssertEqual(res.sourceTabs, ["A", "C"])
+        XCTAssertEqual(res.sourceActiveIndex, 1) // right neighbor C
+        XCTAssertFalse(res.sourceEmptied)
+        XCTAssertEqual(res.targetTabs, ["X", "B", "Y", "Z"])
+        XCTAssertEqual(res.targetActiveIndex, 1)
+        XCTAssertFalse(res.focusedExisting)
+    }
+
+    func testInsertAtStartAndEnd() {
+        let front = TabStrip.moveBetweenPanes(
+            sourceTabs: ["A", "B"], sourceActiveIndex: 0, sourceIndex: 1,
+            targetTabs: ["X", "Y"], targetActiveIndex: 1,
+            insertionSlot: 0, noteKey: key)!
+        XCTAssertEqual(front.targetTabs, ["B", "X", "Y"])
+        XCTAssertEqual(front.targetActiveIndex, 0)
+        XCTAssertEqual(front.sourceTabs, ["A"])
+        XCTAssertEqual(front.sourceActiveIndex, 0) // inactive tab left; A stays active
+
+        let end = TabStrip.moveBetweenPanes(
+            sourceTabs: ["A", "B"], sourceActiveIndex: 0, sourceIndex: 0,
+            targetTabs: ["X", "Y"], targetActiveIndex: 1,
+            insertionSlot: 2, noteKey: key)!
+        XCTAssertEqual(end.targetTabs, ["X", "Y", "A"])
+        XCTAssertEqual(end.targetActiveIndex, 2)
+    }
+
+    func testNilOrOutOfRangeSlotAppends() {
+        let appended = TabStrip.moveBetweenPanes(
+            sourceTabs: ["A", "B"], sourceActiveIndex: 1, sourceIndex: 0,
+            targetTabs: ["X"], targetActiveIndex: 0,
+            insertionSlot: nil, noteKey: key)!
+        XCTAssertEqual(appended.targetTabs, ["X", "A"])
+        XCTAssertEqual(appended.targetActiveIndex, 1)
+        XCTAssertEqual(appended.sourceActiveIndex, 0) // B was active and stays active
+
+        let clamped = TabStrip.moveBetweenPanes(
+            sourceTabs: ["A", "B"], sourceActiveIndex: 0, sourceIndex: 0,
+            targetTabs: ["X"], targetActiveIndex: 0,
+            insertionSlot: 9, noteKey: key)!
+        XCTAssertEqual(clamped.targetTabs, ["X", "A"])
+    }
+
+    func testRemovingTabBeforeActiveKeepsSameActiveTab() {
+        let res = TabStrip.moveBetweenPanes(
+            sourceTabs: ["A", "B", "C"], sourceActiveIndex: 2, sourceIndex: 0,
+            targetTabs: ["X"], targetActiveIndex: 0,
+            insertionSlot: nil, noteKey: key)!
+        XCTAssertEqual(res.sourceTabs, ["B", "C"])
+        XCTAssertEqual(res.sourceTabs[res.sourceActiveIndex], "C")
+    }
+
+    func testTargetWithSameNoteFocusesExistingTab() {
+        let res = TabStrip.moveBetweenPanes(
+            sourceTabs: ["A", "B"], sourceActiveIndex: 0, sourceIndex: 1,
+            targetTabs: ["X", "B", "Y"], targetActiveIndex: 0,
+            insertionSlot: 0, noteKey: key)!
+        XCTAssertTrue(res.focusedExisting)
+        XCTAssertEqual(res.targetTabs, ["X", "B", "Y"]) // no duplicate
+        XCTAssertEqual(res.targetActiveIndex, 1)
+        XCTAssertEqual(res.sourceTabs, ["A"])
+    }
+
+    func testUntitledTabsAreNotDeduplicated() {
+        let res = TabStrip.moveBetweenPanes(
+            sourceTabs: ["untitled-1", "A"], sourceActiveIndex: 0, sourceIndex: 0,
+            targetTabs: ["untitled-2"], targetActiveIndex: 0,
+            insertionSlot: nil, noteKey: key)!
+        XCTAssertFalse(res.focusedExisting)
+        XCTAssertEqual(res.targetTabs, ["untitled-2", "untitled-1"])
+    }
+
+    func testMovingOnlyTabEmptiesSourcePane() {
+        let res = TabStrip.moveBetweenPanes(
+            sourceTabs: ["A"], sourceActiveIndex: 0, sourceIndex: 0,
+            targetTabs: ["X"], targetActiveIndex: 0,
+            insertionSlot: nil, noteKey: key)!
+        XCTAssertTrue(res.sourceEmptied)
+        XCTAssertTrue(res.sourceTabs.isEmpty)
+        XCTAssertEqual(res.targetTabs, ["X", "A"])
+        XCTAssertEqual(res.targetActiveIndex, 1)
+    }
+
+    func testMovingOnlyTabOntoPaneThatAlreadyHasItStillEmptiesSource() {
+        let res = TabStrip.moveBetweenPanes(
+            sourceTabs: ["A"], sourceActiveIndex: 0, sourceIndex: 0,
+            targetTabs: ["A", "X"], targetActiveIndex: 1,
+            insertionSlot: nil, noteKey: key)!
+        XCTAssertTrue(res.sourceEmptied)
+        XCTAssertTrue(res.focusedExisting)
+        XCTAssertEqual(res.targetTabs, ["A", "X"])
+        XCTAssertEqual(res.targetActiveIndex, 0)
+    }
+
+    func testInvalidSourceIndexReturnsNil() {
+        XCTAssertNil(TabStrip.moveBetweenPanes(
+            sourceTabs: ["A"], sourceActiveIndex: 0, sourceIndex: 3,
+            targetTabs: ["X"], targetActiveIndex: 0,
+            insertionSlot: nil, noteKey: key))
+    }
+
+    // Drop resolution
+
+    private var panes: [TabStrip.DropPane] {
+        [
+            // Left pane, two tabs, visible strip.
+            TabStrip.DropPane(frame: CGRect(x: 0, y: 0, width: 400, height: 600),
+                              stripFrame: CGRect(x: 0, y: 0, width: 400, height: 57),
+                              tabMidpoints: [50, 150]),
+            // Right pane, one tab, strip hidden.
+            TabStrip.DropPane(frame: CGRect(x: 401, y: 0, width: 400, height: 600),
+                              stripFrame: nil,
+                              tabMidpoints: []),
+        ]
+    }
+
+    func testDropInsideSourcePaneReorders() {
+        XCTAssertEqual(TabStrip.dropTarget(pointer: CGPoint(x: 120, y: 20), sourcePane: 0, panes: panes), .reorder(slot: 1))
+        // Below the strip but still in the source pane: still a reorder, as before.
+        XCTAssertEqual(TabStrip.dropTarget(pointer: CGPoint(x: 300, y: 400), sourcePane: 0, panes: panes), .reorder(slot: 2))
+    }
+
+    func testDropOnOtherStripInsertsAtGap() {
+        var p = panes
+        p[1].stripFrame = CGRect(x: 401, y: 0, width: 400, height: 57)
+        p[1].tabMidpoints = [450, 550]
+        XCTAssertEqual(TabStrip.dropTarget(pointer: CGPoint(x: 420, y: 30), sourcePane: 0, panes: p), .insert(pane: 1, slot: 0))
+        XCTAssertEqual(TabStrip.dropTarget(pointer: CGPoint(x: 500, y: 30), sourcePane: 0, panes: p), .insert(pane: 1, slot: 1))
+        XCTAssertEqual(TabStrip.dropTarget(pointer: CGPoint(x: 700, y: 30), sourcePane: 0, panes: p), .insert(pane: 1, slot: 2))
+    }
+
+    func testDropOnOtherPaneContentOrHiddenStripAppends() {
+        XCTAssertEqual(TabStrip.dropTarget(pointer: CGPoint(x: 600, y: 300), sourcePane: 0, panes: panes), .append(pane: 1))
+        // Single-tab pane: its top area has no strip, so it appends too.
+        XCTAssertEqual(TabStrip.dropTarget(pointer: CGPoint(x: 600, y: 10), sourcePane: 0, panes: panes), .append(pane: 1))
+    }
+
+    func testDropOutsidePanesOrOnGraphPaneDoesNothing() {
+        XCTAssertNil(TabStrip.dropTarget(pointer: CGPoint(x: 900, y: 300), sourcePane: 0, panes: panes))
+        var p = panes
+        p[1].acceptsTabs = false
+        XCTAssertNil(TabStrip.dropTarget(pointer: CGPoint(x: 600, y: 300), sourcePane: 0, panes: p))
+        XCTAssertNil(TabStrip.dropTarget(pointer: CGPoint(x: 10, y: 10), sourcePane: 5, panes: panes))
+    }
+}

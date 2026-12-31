@@ -16,9 +16,11 @@ struct TabStripView: View {
     /// Gap (0...count) where the dragged tab would land.
     @State private var insertionSlot: Int? = nil
     @State private var tabFrames: [UUID: CGRect] = [:]
+    @State private var tabGlobalFrames: [UUID: CGRect] = [:]
     @State private var dragTranslation: CGFloat = 0
 
-    private static let stripSpace = "onyxTabStrip"
+    /// Each strip names its own coordinate space; frames are recorded in window coordinates (.global).
+    private var stripSpace: String { "onyxTabStrip-\(pane.id.uuidString)" }
 
     var body: some View {
         if TabStrip.shouldShowTabBar(tabCount: pane.tabs.count) {
@@ -43,7 +45,7 @@ struct TabStripView: View {
                                         GeometryReader { geo in
                                             Color.clear.preference(
                                                 key: TabFramePreferenceKey.self,
-                                                value: [tab.id: geo.frame(in: .named(Self.stripSpace))]
+                                                value: [tab.id: TabFrames(local: geo.frame(in: .named(stripSpace)), global: geo.frame(in: .global))]
                                             )
                                         }
                                     )
@@ -54,9 +56,13 @@ struct TabStripView: View {
                             }
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .coordinateSpace(name: Self.stripSpace)
+                            .coordinateSpace(name: stripSpace)
                             .overlay(alignment: .topLeading) { insertionIndicator }
-                            .onPreferenceChange(TabFramePreferenceKey.self) { tabFrames = $0 }
+                            .onPreferenceChange(TabFramePreferenceKey.self) { frames in
+                                tabFrames = frames.mapValues(\.local)
+                                tabGlobalFrames = frames.mapValues(\.global)
+                                ws.tabPillFrames[pane.id] = frames.mapValues(\.global)
+                            }
                             .animation(Motion.layout, value: pane.tabs.map(\.id))
                         }
                         .scrollContentBackground(.hidden)
@@ -86,29 +92,53 @@ struct TabStripView: View {
             }
             .padding(.top, topInset)
             .background(Color.paper)
+            .background(
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { ws.tabStripFrames[pane.id] = geo.frame(in: .global) }
+                        .onChange(of: geo.frame(in: .global)) { _, f in ws.tabStripFrames[pane.id] = f }
+                        .onDisappear {
+                            ws.tabStripFrames[pane.id] = nil
+                            ws.tabPillFrames[pane.id] = nil
+                        }
+                }
+            )
         }
     }
 
-    /// Pointer drag within this pane's strip. Uses a local gesture rather than a pasteboard drag,
-    /// so sidebar note drags (which need Command held to drop) are unaffected.
+    /// Pointer drag on a tab. Within its own pane it reorders; over another pane it moves the tab
+    /// there. Uses a local gesture rather than a pasteboard drag, so sidebar note drags (which need
+    /// Command held to drop) are unaffected. Locations are in window coordinates so other panes'
+    /// strips and content can be hit-tested.
     private func reorderGesture(for tabID: UUID) -> some Gesture {
-        DragGesture(minimumDistance: CGFloat(TabStrip.reorderDragThreshold), coordinateSpace: .named(Self.stripSpace))
+        DragGesture(minimumDistance: CGFloat(TabStrip.reorderDragThreshold), coordinateSpace: .global)
             .onChanged { value in
                 guard pane.tabs.count > 1,
                       TabStrip.dragExceedsThreshold(dx: Double(value.translation.width), dy: Double(value.translation.height)) else { return }
                 if draggingTabID == nil { draggingTabID = tabID }
                 guard draggingTabID == tabID else { return }
                 dragTranslation = value.translation.width
-                let slot = TabStrip.insertionSlot(pointerX: Double(value.location.x), midpoints: orderedMidpoints())
-                let source = pane.tabs.firstIndex(where: { $0.id == tabID })
-                let moves = source.flatMap { TabStrip.destinationIndex(from: $0, insertionSlot: slot, count: pane.tabs.count) } != nil
-                let shown = moves ? slot : nil
+                ws.updateTabDrag(tabID: tabID, sourcePane: paneIndex, pointer: value.location)
+                var shown: Int? = nil
+                if ws.isSplit, let target = ws.tabDrag?.target {
+                    if case .reorder(let slot) = target {
+                        let source = pane.tabs.firstIndex(where: { $0.id == tabID })
+                        let moves = source.flatMap { TabStrip.destinationIndex(from: $0, insertionSlot: slot, count: pane.tabs.count) } != nil
+                        shown = moves ? slot : nil
+                    }
+                } else if !ws.isSplit {
+                    let slot = TabStrip.insertionSlot(pointerX: Double(value.location.x), midpoints: orderedGlobalMidpoints())
+                    let source = pane.tabs.firstIndex(where: { $0.id == tabID })
+                    let moves = source.flatMap { TabStrip.destinationIndex(from: $0, insertionSlot: slot, count: pane.tabs.count) } != nil
+                    shown = moves ? slot : nil
+                }
                 if shown != insertionSlot {
                     withAnimation(Motion.quick) { insertionSlot = shown }
                 }
             }
             .onEnded { value in
                 defer {
+                    ws.endTabDrag()
                     withAnimation(Motion.quick) {
                         draggingTabID = nil
                         insertionSlot = nil
@@ -118,9 +148,13 @@ struct TabStripView: View {
                 guard draggingTabID == tabID,
                       TabStrip.dragExceedsThreshold(dx: Double(value.translation.width), dy: Double(value.translation.height)),
                       ws.panes.indices.contains(paneIndex) else { return }
+                if ws.isSplit {
+                    ws.finishTabDrag(tabID: tabID, sourcePane: paneIndex, pointer: value.location)
+                    return
+                }
                 let tabs = ws.panes[paneIndex].tabs
                 guard let source = tabs.firstIndex(where: { $0.id == tabID }) else { return }
-                let slot = TabStrip.insertionSlot(pointerX: Double(value.location.x), midpoints: orderedMidpoints())
+                let slot = TabStrip.insertionSlot(pointerX: Double(value.location.x), midpoints: orderedGlobalMidpoints())
                 guard let destination = TabStrip.destinationIndex(from: source, insertionSlot: slot, count: tabs.count) else { return }
                 withAnimation(Motion.layout) {
                     ws.reorderTab(from: source, to: destination, inPane: paneIndex)
@@ -128,15 +162,16 @@ struct TabStripView: View {
             }
     }
 
-    private func orderedMidpoints() -> [Double] {
+    /// Tab midpoints in window coordinates, matching the drag location.
+    private func orderedGlobalMidpoints() -> [Double] {
         pane.tabs.map { tab in
-            guard let f = tabFrames[tab.id] else { return Double.infinity }
+            guard let f = tabGlobalFrames[tab.id] else { return Double.infinity }
             return Double(f.midX)
         }
     }
 
     @ViewBuilder private var insertionIndicator: some View {
-        if let slot = insertionSlot, let x = indicatorX(for: slot) {
+        if let slot = insertionSlot ?? ws.crossPaneInsertionSlot(forPane: paneIndex), let x = indicatorX(for: slot) {
             RoundedRectangle(cornerRadius: 1)
                 .fill(Color.cursorBlue)
                 .frame(width: 2, height: 20)
@@ -247,9 +282,14 @@ private struct TabPillView: View {
     }
 }
 
+private struct TabFrames: Equatable {
+    var local: CGRect
+    var global: CGRect
+}
+
 private struct TabFramePreferenceKey: PreferenceKey {
-    static var defaultValue: [UUID: CGRect] = [:]
-    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+    static var defaultValue: [UUID: TabFrames] = [:]
+    static func reduce(value: inout [UUID: TabFrames], nextValue: () -> [UUID: TabFrames]) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
