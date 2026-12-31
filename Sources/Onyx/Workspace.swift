@@ -85,7 +85,7 @@ final class Workspace {
 
     // Open note
     private(set) var currentPath: String?
-    var text: String = "" { didSet { if text != oldValue { settle(); textDidChange() } } }
+    var text: String = "" { didSet { if !text.utf16Equals(oldValue) { settle(); textDidChange() } } }
     /// `text` for views that summarize the whole note (word count, outline, properties).
     /// Short notes stay live; long ones catch up when typing pauses, so a keystroke in a
     /// 300 KB clipping doesn't re-parse all of it.
@@ -243,7 +243,7 @@ final class Workspace {
         let a = snap.ancestry(of: p)
         return TitlePath.crumbs(folder: n.folder, name: n.name, ancestry: a.chain, otherParents: a.otherParents)
     }
-    var isDirty: Bool { text != lastSaved }
+    var isDirty: Bool { !text.utf16Equals(lastSaved) }
     var anyChrome: Bool { sidebarVisible || inspectorVisible || overlay != .none }
 
     // MARK: Opening a vault
@@ -3258,5 +3258,17 @@ extension Workspace {
         if path.isBasePath, let b = snapshot?.bases[path] { return b }
         if let root { return (try? String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)) ?? "" }
         return ""
+    }
+}
+
+
+extension String {
+    /// Same characters, compared as UTF-16. Swift's `==` compares canonically equivalent
+    /// text, which normalizes both sides and costs milliseconds on a long note. The editor
+    /// compares the whole note on every keystroke (did the text change, is it unsaved, does
+    /// the view still show it), so it uses this instead. Text that differs only in
+    /// normalization counts as changed, which only means a little extra work.
+    func utf16Equals(_ other: String) -> Bool {
+        (self as NSString).isEqual(to: other)
     }
 }

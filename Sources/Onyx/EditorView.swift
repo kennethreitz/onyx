@@ -723,9 +723,9 @@ struct EditorView: NSViewRepresentable {
         if live { ws.liveEditor = tv }
         if live && !c.wasLive { DispatchQueue.main.async { tv.window?.makeFirstResponder(tv) } }
         c.wasLive = live
-        if c.loadedToken != ws.renderToken || (tv.string != text && !c.isEditing) {
+        if c.loadedToken != ws.renderToken || (!tv.string.utf16Equals(text) && !c.isEditing) {
             c.loadedToken = ws.renderToken
-            if tv.string != text { c.load(text, keepSelection: c.loadedPath == path) }
+            if !tv.string.utf16Equals(text) { c.load(text, keepSelection: c.loadedPath == path) }
             c.loadedPath = path
         }
         // back/forward: land where you were (after any reload above)
