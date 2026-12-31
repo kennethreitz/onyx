@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-31
+
+### Changed
+- Typing in edit mode is faster, especially in long notes. The editor now restyles only the text whose styling actually changed, and compares note text more efficiently when checking for changes. In benchmarks, the median time per keystroke dropped from 11.3 ms to 5.9 ms on a 5,000-character note, from 26.4 ms to 6.0 ms on a 20,000-character note, and from 20.4 ms to 14.4 ms on a 100,000-character note. Editor behavior is unchanged.
+
 ## [0.2.4] - 2026-12-31
 
 ### Added
