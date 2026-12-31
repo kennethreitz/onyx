@@ -33,6 +33,13 @@ public enum InlineFields {
         parse(text, lines: lines, frontmatter: nil, utf16: nil, lineRanges: nil, codeRanges: nil)
     }
 
+    /// Same as `parse(_:lines:)`, for a caller that already knows where the frontmatter ends
+    /// and which ranges are fenced code, so neither is found again.
+    public static func parse(_ text: String, lines: NSRange?, bodyOffset: Int, codeRanges: [NSRange]) -> [InlineField] {
+        parse(text, lines: lines, frontmatter: Frontmatter(properties: [], bodyOffset: bodyOffset, lineCount: 0),
+              utf16: nil, lineRanges: nil, codeRanges: codeRanges)
+    }
+
     static func parse(_ text: String, lines: NSRange? = nil, frontmatter preFM: Frontmatter?, utf16 preU: [UInt16]?, lineRanges preLines: [NSRange]?, codeRanges preCode: [NSRange]?) -> [InlineField] {
         let fm = preFM ?? Frontmatter.parse(text)
         let hasDoubleColon = NoteParser.containsASCIIPair(text, 58, 58)

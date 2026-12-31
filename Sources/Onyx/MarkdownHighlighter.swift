@@ -73,12 +73,43 @@ struct MarkdownHighlighter {
     }
     /// One text change: the new text's range and the change in length.
     struct Edit { var range: NSRange; var delta: Int }
-    /// Below this, every keystroke restyles the whole note (it's fast). Above it, an edit that
-    /// leaves the `Shape` alone restyles only the lines around it, so layout isn't redone for all of it.
-    static let partialMinLength = 30_000
+    /// An edit that leaves the `Shape` alone restyles only the lines around it, whatever the
+    /// note's length, so styling and layout stay proportional to the edited lines.
 
     @discardableResult
     func apply(to ts: NSTextStorage, edit: Edit? = nil, previous: Shape? = nil) -> Shape {
+        // Style a copy, then write back only the attribute runs that actually changed.
+        // Resetting a line to the base attributes and re-adding the same ones looks like no
+        // change, but TextKit still treats it as an attribute edit and lays out everything
+        // from that line to the end of the note. Most keystrokes don't change any styling,
+        // so writing back only real differences keeps layout to the edited characters.
+        let styled = NSTextStorage(attributedString: ts)
+        let result = restyle(styled, edit: edit, previous: previous)
+        Self.writeDifferences(from: styled, to: ts, in: result.region)
+        return result.shape
+    }
+
+    /// Copy attribute runs of `region` from `src` to `dst` wherever they differ.
+    static func writeDifferences(from src: NSTextStorage, to dst: NSTextStorage, in region: NSRange) {
+        let end = min(NSMaxRange(region), min(src.length, dst.length))
+        var i = min(region.location, end)
+        var began = false
+        while i < end {
+            var sr = NSRange(), dr = NSRange()
+            let sa = src.attributes(at: i, effectiveRange: &sr)
+            let da = dst.attributes(at: i, effectiveRange: &dr)
+            let runEnd = min(end, NSMaxRange(sr), NSMaxRange(dr))
+            guard runEnd > i else { break }
+            if !(sa as NSDictionary).isEqual(to: da) {
+                if !began { dst.beginEditing(); began = true }
+                dst.setAttributes(sa, range: NSRange(location: i, length: runEnd - i))
+            }
+            i = runEnd
+        }
+        if began { dst.endEditing() }
+    }
+
+    private func restyle(_ ts: NSTextStorage, edit: Edit?, previous: Shape?) -> (shape: Shape, region: NSRange) {
         let s = ts.string
         let ns = s as NSString
         let full = NSRange(location: 0, length: ns.length)
@@ -91,14 +122,13 @@ struct MarkdownHighlighter {
         // Footnote refs can run across lines, so they're found in the whole note like comments.
         let body = NSRange(location: fm.bodyOffset, length: ns.length - fm.bodyOffset)
         let footnotes = Self.footnote.matches(in: s, range: body).map(\.range).filter { !skip($0) }
-        let big = ns.length >= Self.partialMinLength
         let criticSpans = CriticMarkup.find(s, frontmatter: fm, codeRanges: codeBlocks, comments: comments)
-        let multilineCritic = big ? criticSpans.map(\.fullRange).filter {
+        let multilineCritic = criticSpans.map(\.fullRange).filter {
             ns.range(of: "\n", options: [], range: $0).location != NSNotFound
-        } : []
-        let shape = Shape(body: fm.bodyOffset, spans: big ? codeBlocks + comments + footnotes + multilineCritic + Self.fieldExclusions.matches(in: s, range: full).map(\.range) : [])
+        }
+        let shape = Shape(body: fm.bodyOffset, spans: codeBlocks + comments + footnotes + multilineCritic + Self.fieldExclusions.matches(in: s, range: full).map(\.range))
         var region = full
-        if let e = edit, let previous, big, e.range.location > fm.bodyOffset,
+        if let e = edit, let previous, e.range.location > fm.bodyOffset,
            NSMaxRange(e.range) <= ns.length, previous.shifted(by: e) == shape {
             let lines = ns.lineRange(for: e.range)
             let before = lines.location > 0 ? ns.lineRange(for: NSRange(location: lines.location - 1, length: 0)).location : 0
@@ -116,7 +146,7 @@ struct MarkdownHighlighter {
         }
         for r in codeBlocks { if let r = clip(r) { ts.addAttributes([.font: Theme.editorMonoFont(), .foregroundColor: Theme.muted, .backgroundColor: Theme.paperAlt], range: r) } }
 
-        for f in InlineFields.parse(s, lines: region) where !f.isFrontmatter {
+        for f in InlineFields.parse(s, lines: region, bodyOffset: fm.bodyOffset, codeRanges: codeBlocks) where !f.isFrontmatter {
             let r = NSRange(location: f.keyRange.location, length: f.keyRange.length + 2)
             ts.addAttributes([.foregroundColor: Theme.muted, .backgroundColor: Theme.paperAlt], range: r)
         }
@@ -299,7 +329,7 @@ struct MarkdownHighlighter {
         for f in footnotes { if let r = clip(f) { ts.addAttributes([.foregroundColor: Theme.faint], range: r) } }
         for c in comments { if let r = clip(c) { ts.addAttributes([.foregroundColor: Theme.faint], range: r) } }
         ts.endEditing()
-        return shape
+        return (shape, region)
     }
 
     private func currentSize(_ ts: NSTextStorage, _ loc: Int) -> CGFloat {

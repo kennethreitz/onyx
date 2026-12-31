@@ -38,6 +38,12 @@ public struct Frontmatter: Sendable {
     /// Number of lines the frontmatter block occupies (0 if none).
     public var lineCount: Int
 
+    public init(properties: [Property], bodyOffset: Int, lineCount: Int) {
+        self.properties = properties
+        self.bodyOffset = bodyOffset
+        self.lineCount = lineCount
+    }
+
     public subscript(key: String) -> PropertyValue? {
         properties.first { $0.key.lowercased() == key.lowercased() }?.value
     }
