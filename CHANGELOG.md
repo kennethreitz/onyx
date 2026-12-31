@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-31
+
 ### Changed
+- The atlas now draws links only in the space between region discs. To keep the map readable, the overview shows only the strongest links and a minimal set connecting the related regions. Hovering a region highlights all of its connections, and zooming in replaces the overview links with links between subregions.
+- Clickable icons and labels use a higher-contrast control color, which meets 4.5:1 contrast on every paper surface in light and dark mode. This includes the tab strip's plus and close buttons, and footer icons are no longer dim until you hover over them.
 - Dragging a tab to reorder it now shows an insertion line where it will land, and the dragged tab follows the pointer. The tab moves only when you drop it, and a movement smaller than 5 points stays a click, so selecting, closing, and middle-clicking tabs are unchanged. The active tab stays active after the drop.
+
+### Fixed
+- Horizontal trackpad scrolling moves wide diagrams, tables, and code blocks in the Reader instead of triggering Back or Forward swipe navigation. Swipe navigation still works over the rest of the note and when the diagram, table, or code block has reached its edge in that direction.
 
 ## [0.2.2] - 2026-12-29
 
