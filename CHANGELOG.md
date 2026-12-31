@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-31
+
 ### Added
 - Tabs can be dragged from one split pane to another. Drop a tab on another pane's tab strip to insert it at the insertion line, or anywhere on that pane to add it at the end. The moved tab becomes active and its pane takes focus; if that pane already has the note open, its existing tab is focused instead. Dragging away a pane's last tab closes that split pane. Each tab keeps its own back/forward history when it moves.
 
