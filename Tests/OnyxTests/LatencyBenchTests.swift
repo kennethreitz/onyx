@@ -106,20 +106,24 @@ final class LatencyBenchTests: XCTestCase {
             tv.setSelectedRange(NSRange(location: loc, length: 0))
             // warm
             for _ in 0..<3 { tv.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0)); host.layoutSubtreeIfNeeded(); window.displayIfNeeded() }
-            var keys: [Double] = [], draws: [Double] = []
-            for _ in 0..<20 {
+            var keys: [Double] = [], draws: [Double] = [], layouts: [Double] = [], displays: [Double] = []
+            let reps = ProcessInfo.processInfo.environment["ONYX_BENCH_REPS"].flatMap(Int.init) ?? 20
+            for _ in 0..<reps {
                 let t0 = DispatchTime.now().uptimeNanoseconds
                 tv.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
                 let t1 = DispatchTime.now().uptimeNanoseconds
-                host.layoutSubtreeIfNeeded(); window.displayIfNeeded()
+                host.layoutSubtreeIfNeeded()
+                let tL = DispatchTime.now().uptimeNanoseconds
+                window.displayIfNeeded()
                 let t2 = DispatchTime.now().uptimeNanoseconds
+                layouts.append(Double(tL - t1) / 1e6); displays.append(Double(t2 - tL) / 1e6)
                 keys.append(Double(t1 - t0) / 1e6); draws.append(Double(t2 - t1) / 1e6)
                 loc += 1
             }
             // let SwiftUI settle, measure deferred work
             try await Task.sleep(nanoseconds: 50_000_000)
             func stat(_ a: [Double]) -> String { let s = a.sorted(); return String(format: "med %.2f p90 %.2f max %.2f", s[s.count/2], s[Int(Double(s.count)*0.9)], s.last!) }
-            print("BENCH app size=\(len) insertText=[\(stat(keys))] swiftui+draw=[\(stat(draws))] total=[\(stat(zip(keys, draws).map(+)))]")
+            print("BENCH app size=\(len) insertText=[\(stat(keys))] swiftui+draw=[\(stat(draws))] layout=[\(stat(layouts))] display=[\(stat(displays))] total=[\(stat(zip(keys, draws).map(+)))]")
             window.orderOut(nil)
             ws.closeVault()
         }
