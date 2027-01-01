@@ -773,10 +773,11 @@ struct EditorView: NSViewRepresentable {
         private var spyRev = 0
         private var spyCachedRev = -1
         private var spyHeads: [(line: Int, loc: Int)] = []
-        private var highlighter: MarkdownHighlighter { MarkdownHighlighter() }
+        private var highlighter = MarkdownHighlighter()
         /// The styled text's shape and the one character edit since, for restyling just its lines.
         private var shape: MarkdownHighlighter.Shape?
         private var pendingEdit: MarkdownHighlighter.Edit?
+        private var pendingEditText: MarkdownHighlighter.EditText?
         private var editsSinceStyle = 0
 
         func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions, range editedRange: NSRange, changeInLength delta: Int) {
@@ -790,8 +791,10 @@ struct EditorView: NSViewRepresentable {
         /// highlighter agrees it was local; everything otherwise.
         private func restyle(_ ts: NSTextStorage, full: Bool) {
             let edit = !full && editsSinceStyle == 1 ? pendingEdit : nil
-            shape = highlighter.apply(to: ts, edit: edit, previous: edit == nil ? nil : shape)
-            pendingEdit = nil; editsSinceStyle = 0
+            let text = edit == nil ? nil : pendingEditText
+            shape = highlighter.apply(to: ts, edit: edit, previous: edit == nil ? nil : shape, editText: text)
+            pendingEdit = nil; pendingEditText = nil; editsSinceStyle = 0
+            if let tv = textView { syncTypingAttributes(tv) }
         }
 
         init(_ p: EditorView) { parent = p }
@@ -816,7 +819,38 @@ struct EditorView: NSViewRepresentable {
         }
 
         /// Edits that would change folded text (or pull the next line into a fold) open it first.
+        /// New characters take the style of the character before the caret, so typing inside
+        /// a muted quote or a code block doesn't insert base-colored text that restyling then
+        /// rewrites. Rewriting that color is an attribute edit, and TextKit lays out from there
+        /// to the end of the note.
+        func syncTypingAttributes(_ tv: NSTextView) {
+            guard let ts = tv.textStorage, ts.length > 0 else {
+                tv.typingAttributes = highlighter.baseAttributes
+                return
+            }
+            let caret = tv.selectedRange().location
+            let idx = caret > 0 ? min(caret - 1, ts.length - 1) : 0
+            var attrs = ts.attributes(at: idx, effectiveRange: nil)
+            attrs.removeValue(forKey: .cursor)
+            tv.typingAttributes = attrs
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let tv = textView, !isEditing else { return }
+            syncTypingAttributes(tv)
+        }
+
         func textView(_ textView: NSTextView, shouldChangeTextInRanges ranges: [NSValue], replacementStrings: [String]?) -> Bool {
+            // Remember what this edit removes and inserts. A later restyle can reuse the
+            // previous block scan only when it knows the removed characters, which are gone
+            // from the text by then.
+            if ranges.count == 1, let range = ranges.first?.rangeValue, NSMaxRange(range) <= (textView.string as NSString).length {
+                pendingEditText = MarkdownHighlighter.EditText(
+                    replaced: (textView.string as NSString).substring(with: range),
+                    replacement: replacementStrings?.first ?? "")
+            } else {
+                pendingEditText = nil
+            }
             (textView as? OnyxTextView)?.folds.revealForEdit(ranges.map(\.rangeValue))
             return true
         }
@@ -1019,7 +1053,7 @@ struct EditorView: NSViewRepresentable {
             guard let tv = textView, let ts = tv.textStorage else { return }
             isEditing = true
             restyle(ts, full: false)
-            if parent.source == nil { parent.ws.text = tv.string }
+            if parent.source == nil { parent.ws.setTextFromEditor(tv.string) }
             isEditing = false
             if parent.source == nil, parent.ws.finder.visible, parent.ws.mode == .edit {   // keep the count and marks true while typing
                 let ws = parent.ws

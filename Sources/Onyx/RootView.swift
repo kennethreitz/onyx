@@ -160,10 +160,10 @@ struct RootView: View {
                     syncDot
                     if let s = ws.obsidianSync { SyncBadge(sync: s) { ws.show(.syncLog) }.fixedSize() }
                     if let g = ws.git { GitBadge(git: g, openSourceControl: { ws.toggleSidebar(.git) }) { ws.show(.syncLog) }.fixedSize() }
-                    if let counts = footerCounts {
-                        FooterCountLabel(counts: counts)
-                            .frame(minWidth: 0)
-                    }
+                    // Its own view, so a live count update on a short note redraws the counts
+                    // and not the whole window (the editor included) on every keystroke.
+                    FooterCountsView(ws: ws)
+                        .frame(minWidth: 0)
                 }
                 .padding(.trailing, 4)
                 FooterButton(symbol: "sidebar.right", help: "Outline (⌥⌘I)", on: ws.inspectorVisible) { ws.toggleInspector() }
@@ -185,16 +185,6 @@ struct RootView: View {
         }
     }
 
-    var footerCounts: FooterCounts? {
-        guard let p = ws.currentPath else { return nil }
-        let links = ws.snapshot?.backlinks[p]?.count ?? 0
-        if ws.isFile {
-            return FooterCounts(words: 0, characters: 0, backlinks: links,
-                                kind: .attachment(label: AttachmentKind.of(p).label))
-        }
-        return FooterCounts(words: NoteParser.countWords(ws.settledText),
-                            characters: ws.settledText.count, backlinks: links)
-    }
 
     var toastLayer: some View {
         VStack {
@@ -759,6 +749,29 @@ struct RootView: View {
             let nearTop = e.locationInWindow.y > content.bounds.height - 44
             if nearTop != showLights { withAnimation(.easeOut(duration: 0.18)) { showLights = nearTop } }
             return e
+        }
+    }
+}
+
+/// The footer's counts, in a view of their own so that settledText changing
+/// (every keystroke on a short note) updates only this label.
+struct FooterCountsView: View {
+    @Bindable var ws: Workspace
+
+    var counts: FooterCounts? {
+        guard let p = ws.currentPath else { return nil }
+        let links = ws.snapshot?.backlinks[p]?.count ?? 0
+        if ws.isFile {
+            return FooterCounts(words: 0, characters: 0, backlinks: links,
+                                kind: .attachment(label: AttachmentKind.of(p).label))
+        }
+        return FooterCounts(words: NoteParser.countWords(ws.settledText),
+                            characters: ws.settledText.count, backlinks: links)
+    }
+
+    var body: some View {
+        if let counts {
+            FooterCountLabel(counts: counts)
         }
     }
 }

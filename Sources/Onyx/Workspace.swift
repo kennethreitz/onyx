@@ -85,14 +85,49 @@ final class Workspace {
 
     // Open note
     private(set) var currentPath: String?
-    var text: String = "" { didSet { if !text.utf16Equals(oldValue) { settle(); textDidChange() } } }
+    /// The open note text. Views that show it (the editor and reader reload when it changes
+    /// from outside) observe it. Typing in the editor goes through setTextFromEditor, which
+    /// stores it without notifying them: the editor already shows what was typed, so a
+    /// SwiftUI pass per keystroke would only compare the whole note again.
+    @ObservationIgnored private var storedText: String = ""
+    @ObservationIgnored var editorIsSettingText = false
+    var text: String {
+        get {
+            access(keyPath: \.text)
+            return storedText
+        }
+        set {
+            let changed = !newValue.utf16Equals(storedText)
+            if editorIsSettingText {
+                storedText = newValue
+            } else {
+                withMutation(keyPath: \.text) { storedText = newValue }
+            }
+            if changed { settle(); textDidChange() }
+            refreshDirty()
+        }
+    }
+    /// Typing in the editor: keep the model in step without a SwiftUI update for the text itself.
+    func setTextFromEditor(_ newValue: String) {
+        editorIsSettingText = true
+        text = newValue
+        editorIsSettingText = false
+    }
+    /// Whether the open note has unsaved changes, as an observed value, so the unsaved dot
+    /// still appears on the first keystroke and goes away on save or undo even though typing
+    /// does not publish the text.
+    private(set) var isDirty = false
+    private func refreshDirty() {
+        let dirty = !storedText.utf16Equals(lastSaved)
+        if dirty != isDirty { isDirty = dirty }
+    }
     /// `text` for views that summarize the whole note (word count, outline, properties).
     /// Short notes stay live; long ones catch up when typing pauses, so a keystroke in a
     /// 300 KB clipping doesn't re-parse all of it.
     private(set) var settledText: String = ""
     @ObservationIgnored private var settleTask: Task<Void, Never>?
     static let liveStatsLimit = 20_000
-    private(set) var lastSaved: String = ""
+    private(set) var lastSaved: String = "" { didSet { refreshDirty() } }
     var mode: ViewMode = .read
     let finder = FindModel()
     let replacer = FindReplaceModel()
@@ -243,7 +278,6 @@ final class Workspace {
         let a = snap.ancestry(of: p)
         return TitlePath.crumbs(folder: n.folder, name: n.name, ancestry: a.chain, otherParents: a.otherParents)
     }
-    var isDirty: Bool { !text.utf16Equals(lastSaved) }
     var anyChrome: Bool { sidebarVisible || inspectorVisible || overlay != .none }
 
     // MARK: Opening a vault
@@ -1440,13 +1474,22 @@ final class Workspace {
 
     // MARK: Editing & saving
 
+    /// Editor text is often backed by an NSString, whose UTF-8 is not contiguous.
+    /// Word and character counts then walk it scalar by scalar. A native copy keeps
+    /// the same characters and lets those counts use the fast UTF-8 path.
+    private static func nativeText(_ text: String) -> String {
+        var copy = text
+        copy.makeContiguousUTF8()
+        return copy
+    }
+
     private func settle() {
         settleTask?.cancel()
-        if suppressTextChange || currentPath == nil || text.utf16.count < Self.liveStatsLimit { settledText = text; return }
+        if suppressTextChange || currentPath == nil || text.utf16.count < Self.liveStatsLimit { settledText = Self.nativeText(text); return }
         settleTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard let self, !Task.isCancelled else { return }
-            self.settledText = self.text
+            self.settledText = Self.nativeText(self.text)
         }
     }
 
