@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.6] - 2027-01-02
+
+### Changed
+- Typing in edit mode is much faster again. The editor no longer republishes the whole note to SwiftUI on every keystroke, and the footer counts redraw on their own. Plain-text edits reuse the previous Markdown structure scan instead of rescanning the whole note, and typing attributes follow the surrounding style. Compared with v0.2.5, the median time per keystroke dropped from 5.5 ms to 3.4 ms on a 5,000-character note, from 5.3 ms to 0.5 ms on a 20,000-character note, from 13.1 ms to 1.8 ms on a 100,000-character note, and from 34 ms to 19.6 ms on a 300,000-character real note.
+
 ## [0.2.5] - 2026-12-31
 
 ### Changed
